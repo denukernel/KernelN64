@@ -43,6 +43,7 @@ public class Gsp {
 //    public static final int CHANGED_VIEWPORT =		0x20;
 
 	public static class SPVertex {
+        public final kerneln64.export.ExportVertex exportVertex = new kerneln64.export.ExportVertex();
 		public float[] vtx = new float[4];
 		public float[] norm = new float[4];
 		public float[] color = new float[4];
@@ -364,7 +365,8 @@ public class Gsp {
 			pAddr = PC[PCi];
 			nextCmd = pAddr >= 0 && pAddr <= Math.min(rdramSize, rdram.limit()) - 4 ? ram[pAddr] & 0xff : 0;
 
-			gbi.cmds[cmd].exec(w0, w1);
+			if(kerneln64.debugger.DisplayListInspector.capturing())kerneln64.debugger.DisplayListInspector.command(PC[PCi]-8,w0,w1,PCi,gbi.cmds[cmd],gbi.current);
+            gbi.cmds[cmd].exec(w0, w1);
 		}
 
 
@@ -689,7 +691,8 @@ public class Gsp {
 			PC[PCi] += 8;
 			nextCmd = validCommandAddress(PC[PCi]) ? (rdram.getInt(PC[PCi]) >> 24) & Gbi.SR_MASK_8 : 0;
 
-			gbi.cmds[(w0 >> 24) & Gbi.SR_MASK_8].exec(w0, w1);
+			if(kerneln64.debugger.DisplayListInspector.capturing())kerneln64.debugger.DisplayListInspector.command(PC[PCi]-8,w0,w1,PCi,gbi.cmds[(w0 >> 24) & Gbi.SR_MASK_8],gbi.current);
+            gbi.cmds[(w0 >> 24) & Gbi.SR_MASK_8].exec(w0, w1);
 		}
 
 		} finally {

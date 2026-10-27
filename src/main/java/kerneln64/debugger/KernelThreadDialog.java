@@ -15,9 +15,9 @@ public final class KernelThreadDialog extends JDialog {
     private static KernelThreadDialog current;
     public static volatile boolean monitorOpen;
     private final JTextArea display = new JTextArea(19, 118);
-    private final JCheckBox generic = new JCheckBox("Generic libultra (experimental)");
-    private final JCheckBox pauseOnFreeze = new JCheckBox("Pause on thread 4 audio fault/stall", CoreOptions.pauseOnAudioHandshake);
-    private final JCheckBox pauseOnFault = new JCheckBox("Pause on any kernel thread fault", CoreOptions.pauseOnKernelFault);
+    private final JCheckBox generic = new JCheckBox("Generic libultra (Experimental)");
+    private final JCheckBox pauseOnFreeze = new JCheckBox("Pause on Thread 4 Audio Fault/Stall", CoreOptions.pauseOnAudioHandshake);
+    private final JCheckBox pauseOnFault = new JCheckBox("Pause on Any Kernel Thread Fault", CoreOptions.pauseOnKernelFault);
     private boolean displayedAutoPause;
     private final Timer timer;
     private final JTextArea inspection = new JTextArea(16, 100);
@@ -55,7 +55,7 @@ public final class KernelThreadDialog extends JDialog {
         audio.setEditable(false); audio.setFont(display.getFont());
         audio.setBackground(display.getBackground()); audio.setForeground(display.getForeground());
         audio.setMargin(display.getMargin());
-        tabs.addTab("Threads", displayScroll); tabs.addTab("Thread diagnosis", audioScroll);
+        tabs.addTab("Threads", displayScroll); tabs.addTab("Thread Diagnosis", audioScroll);
         display.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
                 try {
@@ -76,7 +76,7 @@ public final class KernelThreadDialog extends JDialog {
         pauseOnFreeze.addActionListener(e -> { CoreOptions.pauseOnAudioHandshake = pauseOnFreeze.isSelected(); Main.saveConfig(); });
         pauseOnFault.setToolTipText("Detects faults in every validated guest thread, including while this window is closed. Waiting or stopping alone is not a crash.");
         pauseOnFault.addActionListener(e -> { CoreOptions.pauseOnKernelFault = pauseOnFault.isSelected(); Main.saveConfig(); });
-        JButton resume = new JButton("Resume emulation");
+        JButton resume = new JButton("Resume Emulation");
         resume.addActionListener(e -> {
             Cpu cpu = Main.cpu;
             if (cpu != null && cpu.running) cpu.submitCommand(() -> { if (Main.cpu == cpu) cpu.debugger.resume(); });
@@ -125,7 +125,7 @@ public final class KernelThreadDialog extends JDialog {
                     audio.setText(view.diagnosis()); audio.setCaretPosition(0);
                     SwingUtilities.invokeLater(() -> audioScroll.getViewport().setViewPosition(audioPosition));
                     boolean warning = view.diagnosis().contains("SUSPECTED") || view.diagnosis().contains("THREAD FAULT:");
-                    tabs.setTitleAt(1, warning ? "Thread diagnosis (!)" : "Thread diagnosis");
+                    tabs.setTitleAt(1, warning ? "Thread Diagnosis (!)" : "Thread Diagnosis");
                     boolean autoPaused = view.diagnosis().startsWith("AUTO-PAUSED:");
                     if (autoPaused && !displayedAutoPause) tabs.setSelectedIndex(1);
                     displayedAutoPause = autoPaused;

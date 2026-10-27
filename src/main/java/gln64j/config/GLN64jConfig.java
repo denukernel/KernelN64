@@ -17,14 +17,14 @@ public final class GLN64jConfig extends JDialog {
             int[] widths = {0, 640, 800, 960, 1280, 1600};
             if (i > 0) { width.setValue(widths[i]); height.setValue(widths[i] * 3 / 4); }
         });
-        JCheckBox lock = new JCheckBox("Lock window size", GLN64jPluginSettings.lockWindow);
-        JCheckBox top = new JCheckBox("Always on top", GLN64jPluginSettings.alwaysOnTop);
-        JCheckBox fog = new JCheckBox("Enable fog", GLN64jPluginSettings.enableFog);
-        JCheckBox filter = new JCheckBox("Bilinear filtering", GLN64jPluginSettings.bilinear);
-        JCheckBox wire = new JCheckBox("Wireframe mode", GLN64jPluginSettings.wireframe);
-        page.add(new JLabel("Render area preset:")); page.add(presets);
-        page.add(new JLabel("Width (pixels):")); page.add(width);
-        page.add(new JLabel("Height (pixels):")); page.add(height);
+        JCheckBox lock = new JCheckBox("Lock Window Size", GLN64jPluginSettings.lockWindow);
+        JCheckBox top = new JCheckBox("Always on Top", GLN64jPluginSettings.alwaysOnTop);
+        JCheckBox fog = new JCheckBox("Enable Fog", GLN64jPluginSettings.enableFog);
+        JCheckBox filter = new JCheckBox("Bilinear Filtering", GLN64jPluginSettings.bilinear);
+        JCheckBox wire = new JCheckBox("Wireframe Mode", GLN64jPluginSettings.wireframe);
+        page.add(new JLabel("Render Area Preset:")); page.add(presets);
+        page.add(new JLabel("Width (Pixels):")); page.add(width);
+        page.add(new JLabel("Height (Pixels):")); page.add(height);
         page.add(lock); page.add(top); page.add(fog); page.add(filter); page.add(wire); page.add(new JLabel());
         java.util.function.BooleanSupplier apply = () -> {
             try { width.commitEdit(); height.commitEdit(); }

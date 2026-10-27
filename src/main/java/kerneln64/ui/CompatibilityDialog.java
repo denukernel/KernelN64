@@ -19,10 +19,10 @@ final class CompatibilityDialog extends JDialog {
         JTextField graphics = new JTextField(), audio = new JTextField(), input = new JTextField();
         graphics.setEditable(false); audio.setEditable(false); input.setEditable(false);
         JPanel fields = new JPanel(new GridLayout(0, 2, 8, 6));
-        fields.add(new JLabel("Your compatibility rating:")); fields.add(status);
-        fields.add(new JLabel("Saved graphics plugin:")); fields.add(graphics);
-        fields.add(new JLabel("Saved audio plugin:")); fields.add(audio);
-        fields.add(new JLabel("Saved controller plugin:")); fields.add(input);
+        fields.add(new JLabel("Your Compatibility Rating:")); fields.add(status);
+        fields.add(new JLabel("Saved Graphics Plugin:")); fields.add(graphics);
+        fields.add(new JLabel("Saved Audio Plugin:")); fields.add(audio);
+        fields.add(new JLabel("Saved Controller Plugin:")); fields.add(input);
         JPanel right = new JPanel(new BorderLayout(8, 8)); right.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         right.add(fields, BorderLayout.NORTH); right.add(new JScrollPane(notes), BorderLayout.CENTER); right.add(tested, BorderLayout.SOUTH);
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(list), right); split.setDividerLocation(255);

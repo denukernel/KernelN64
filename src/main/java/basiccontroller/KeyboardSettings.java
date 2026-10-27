@@ -12,8 +12,8 @@ public final class KeyboardSettings {
         public Mapping(int[] keys,int strength,boolean circular){this(keys,strength,circular,false,false,false,KeyEvent.VK_SHIFT,40,false,false,false);}
         public Mapping {
             if(keys==null||keys.length!=COUNT||strength<20||strength>127||slowStrength<1||slowStrength>127||!valid(slowKey))
-                throw new IllegalArgumentException("invalid keyboard controller mapping");
-            keys=keys.clone();for(int key:keys)if(!valid(key))throw new IllegalArgumentException("invalid key binding");
+                throw new IllegalArgumentException("Invalid keyboard controller mapping");
+            keys=keys.clone();for(int key:keys)if(!valid(key))throw new IllegalArgumentException("Invalid key binding");
         }
         @Override public int[] keys(){return keys.clone();}
     }
@@ -26,18 +26,18 @@ public final class KeyboardSettings {
     public static int binding(int code,int location){return (code&0xffff)|(Math.max(0,Math.min(4,location))<<16);}
     public static boolean overlaps(int a,int b){return a!=0&&b!=0&&code(a)==code(b)&&(location(a)==0||location(b)==0||location(a)==location(b));}
     public static String keyName(int binding){
-        if(binding==0)return "unassigned";
+        if(binding==0)return "Unassigned";
         int code=code(binding);
         String name=switch(code){
-            case KeyEvent.VK_UP->"up arrow";case KeyEvent.VK_DOWN->"down arrow";
-            case KeyEvent.VK_LEFT->"left arrow";case KeyEvent.VK_RIGHT->"right arrow";
-            case KeyEvent.VK_CONTROL->"ctrl";case KeyEvent.VK_SHIFT->"shift";case KeyEvent.VK_ALT->"alt";
-            case KeyEvent.VK_ALT_GRAPH->"alt gr";case KeyEvent.VK_META->"meta";case KeyEvent.VK_ENTER->"enter";
-            case KeyEvent.VK_TAB->"tab";case KeyEvent.VK_SPACE->"space";case KeyEvent.VK_ESCAPE->"escape";
-            case KeyEvent.VK_BACK_SPACE->"backspace";case KeyEvent.VK_DELETE->"delete";
-            default->KeyEvent.getKeyText(code).toLowerCase(java.util.Locale.ROOT);
+            case KeyEvent.VK_UP->"Up Arrow";case KeyEvent.VK_DOWN->"Down Arrow";
+            case KeyEvent.VK_LEFT->"Left Arrow";case KeyEvent.VK_RIGHT->"Right Arrow";
+            case KeyEvent.VK_CONTROL->"Ctrl";case KeyEvent.VK_SHIFT->"Shift";case KeyEvent.VK_ALT->"Alt";
+            case KeyEvent.VK_ALT_GRAPH->"Alt Gr";case KeyEvent.VK_META->"Meta";case KeyEvent.VK_ENTER->"Enter";
+            case KeyEvent.VK_TAB->"Tab";case KeyEvent.VK_SPACE->"Space";case KeyEvent.VK_ESCAPE->"Escape";
+            case KeyEvent.VK_BACK_SPACE->"Backspace";case KeyEvent.VK_DELETE->"Delete";
+            default->KeyEvent.getKeyText(code);
         };
-        return switch(location(binding)){case KeyEvent.KEY_LOCATION_LEFT->"left "+name;case KeyEvent.KEY_LOCATION_RIGHT->"right "+name;case KeyEvent.KEY_LOCATION_NUMPAD->"numpad "+name;default->name;};
+        return switch(location(binding)){case KeyEvent.KEY_LOCATION_LEFT->"Left "+name;case KeyEvent.KEY_LOCATION_RIGHT->"Right "+name;case KeyEvent.KEY_LOCATION_NUMPAD->"Numpad "+name;default->name;};
     }
     public static Mapping defaults(){return new Mapping(new int[]{KeyEvent.VK_UP,KeyEvent.VK_DOWN,KeyEvent.VK_LEFT,KeyEvent.VK_RIGHT,
         KeyEvent.VK_Q,KeyEvent.VK_CONTROL,KeyEvent.VK_I,KeyEvent.VK_K,KeyEvent.VK_J,KeyEvent.VK_L,

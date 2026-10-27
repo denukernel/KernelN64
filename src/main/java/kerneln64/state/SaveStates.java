@@ -115,9 +115,12 @@ public final class SaveStates {
         Files.createDirectories(absolute.getParent());
         Path temp = Files.createTempFile(absolute.getParent(), "jario-state-", ".tmp");
         try {
+            java.awt.image.BufferedImage preview=null;
+            try{preview=kerneln64.ui.Screenshots.currentFrame();}catch(Exception ignored){}
             Files.write(temp, capture());
             try { Files.move(temp, absolute, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
             catch (AtomicMoveNotSupportedException e) { Files.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING); }
+            StatePreview.write(absolute,preview);
         } finally { Files.deleteIfExists(temp); }
     }
 
@@ -167,6 +170,8 @@ public final class SaveStates {
     }
 
     public static void restore(byte[] state) throws IOException {
+        kerneln64.debugger.DisplayListInspector.cancel();
+        kerneln64.debugger.PerformanceProfiler.reset();
         requireRom();
         synchronized (lock()) {
             boolean previousMode = Main.cpu.cop1.mode32;
@@ -202,8 +207,8 @@ public final class SaveStates {
                     }
                     total += length;
                     if (length < 0 || length > 65 * 1024 * 1024 || total > 768 * 1024 * 1024) throw new IOException("Invalid state size.");
-                    byte[] bytes = in.readNBytes(length);
-                    if (bytes.length != length) throw new EOFException("Truncated state.");
+                    byte[] bytes = new byte[length];
+                    in.readFully(bytes);
                     DataInputStream data = new DataInputStream(new ByteArrayInputStream(bytes));
                     Object value = readValue(data, leaf.field.getType());
                     if (data.available() != 0) throw new IOException("Invalid field data.");
@@ -315,8 +320,8 @@ public final class SaveStates {
             if (!in.readBoolean()) return null;
             int capacity = in.readInt(), position = in.readInt(), limit = in.readInt();
             if (capacity < 0 || capacity > 0x4000000 || position < 0 || position > limit || limit > capacity) throw new IOException("Invalid buffer.");
-            byte[] bytes = in.readNBytes(capacity);
-            if (bytes.length != capacity) throw new EOFException();
+            byte[] bytes = new byte[capacity];
+            in.readFully(bytes);
             return ByteBuffer.wrap(bytes).limit(limit).position(position);
         }
         if (type.isArray()) {
@@ -324,8 +329,8 @@ public final class SaveStates {
             if (length == -1) return null;
             if (length < 0 || length > 0x4000000 || length > in.available()) throw new IOException("Invalid array.");
             if (type == byte[].class) {
-                byte[] bytes = in.readNBytes(length);
-                if (bytes.length != length) throw new EOFException();
+                byte[] bytes = new byte[length];
+                in.readFully(bytes);
                 return bytes;
             }
             Object array = Array.newInstance(type.getComponentType(), length);

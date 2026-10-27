@@ -11,17 +11,17 @@ import javax.swing.*;
 
 /** Project64-style category navigation with staged edits and Apply/OK/Cancel. */
 public final class SettingsDialog extends JDialog {
-    private final JCheckBox audio = new JCheckBox("Enable audio", Main.UseAudio);
+    private final JCheckBox audio = new JCheckBox("Enable Audio", Main.UseAudio);
     private final JCheckBox tlb = new JCheckBox("Use TLB", Main.UseTlb);
-    private final JComboBox<String> cpuCore = new JComboBox<>(new String[]{"Interpreter", "Cached interpreter"});
-    private final JCheckBox pauseInactive = new JCheckBox("Pause when window is inactive", CoreOptions.pauseWhenInactive);
-    private final JCheckBox hideAdvanced = new JCheckBox("Hide advanced settings", CoreOptions.hideAdvanced);
-    private final JCheckBox debugger = new JCheckBox("Enable debugger", CoreOptions.debuggerEnabled);
-    private final JCheckBox pauseOnStart = new JCheckBox("Start emulation paused (debugger)", CoreOptions.pauseOnStart);
-    private final JCheckBox memoryErrors = new JCheckBox("Report unhandled memory accesses", Main.ShowUnhandledMemory);
-    private final JCheckBox pifErrors = new JCheckBox("Report PIF RAM errors", Main.ShowPifRamErrors);
-    private final JCheckBox tlbErrors = new JCheckBox("Report TLB misses", Main.ShowTLBMisses);
-    private final JCheckBox rewind = new JCheckBox("Enable rewind history", Rewind.enabled);
+    private final JComboBox<String> cpuCore = new JComboBox<>(new String[]{"Interpreter", "Cached Interpreter"});
+    private final JCheckBox pauseInactive = new JCheckBox("Pause When Window Is Inactive", CoreOptions.pauseWhenInactive);
+    private final JCheckBox hideAdvanced = new JCheckBox("Hide Advanced Settings", CoreOptions.hideAdvanced);
+    private final JCheckBox debugger = new JCheckBox("Enable Debugger", CoreOptions.debuggerEnabled);
+    private final JCheckBox pauseOnStart = new JCheckBox("Start Emulation Paused (Debugger)", CoreOptions.pauseOnStart);
+    private final JCheckBox memoryErrors = new JCheckBox("Report Unhandled Memory Accesses", Main.ShowUnhandledMemory);
+    private final JCheckBox pifErrors = new JCheckBox("Report PIF RAM Errors", Main.ShowPifRamErrors);
+    private final JCheckBox tlbErrors = new JCheckBox("Report TLB Misses", Main.ShowTLBMisses);
+    private final JCheckBox rewind = new JCheckBox("Enable Rewind History", Rewind.enabled);
     private final JComboBox<Integer> ram = new JComboBox<>(CoreOptions.RAM_MB);
     private final JSpinner fastModeVi = new JSpinner(new SpinnerNumberModel(
             FastForwardOptions.targetVi(),FastForwardOptions.MIN_VI,FastForwardOptions.MAX_VI,60));
@@ -58,23 +58,23 @@ public final class SettingsDialog extends JDialog {
         cpuCore.setSelectedIndex(Main.CacheInstructions ? 1 : 0);
         JPanel cpuRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         cpuRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        cpuRow.add(new JLabel("CPU core style: ")); cpuRow.add(cpuCore);
+        cpuRow.add(new JLabel("CPU Core Style: ")); cpuRow.add(cpuCore);
         cpuRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30)); general.add(cpuRow);
         general.add(new JLabel("CPU changes apply on next ROM open or restart (Ctrl+R)."));
         general.add(Box.createVerticalStrut(12));
         JPanel speedRow=new JPanel(new FlowLayout(FlowLayout.LEFT,0,0));
         speedRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        speedRow.add(new JLabel("Fast Mode (F4) target: "));speedRow.add(fastModeVi);speedRow.add(new JLabel(" VI/s"));
+        speedRow.add(new JLabel("Fast Mode (F4) Target: "));speedRow.add(fastModeVi);speedRow.add(new JLabel(" VI/s"));
         speedRow.setMaximumSize(new Dimension(Integer.MAX_VALUE,30));general.add(speedRow);
         fastModeVi.setToolTipText("120–1200 VI/s (2×–20× normal speed). Higher targets depend on your computer.");
         general.add(new JLabel("F4 toggles normal / fast mode. Apply updates the running speed."));
-        general.add(new JLabel("1–9: select slot    F5: save    F7: load    Ctrl+R: restart"));
+        general.add(new JLabel("1–9: Select Slot    F5: Save    F7: Load    Ctrl+R: Restart"));
         general.add(Box.createVerticalStrut(12));
         general.add(new JLabel("Use Settings > Emulation Info to choose status-bar readings."));
         pages.add(general, "General");
         JPanel pluginPage = page("Plugin Selection");
         plugins = new JComboBox[3];
-        String[] labels = { "Video (graphics) plugin", "Audio (sound) plugin", "Input (controller) plugin" };
+        String[] labels = { "Video (Graphics) Plugin", "Audio (Sound) Plugin", "Input (Controller) Plugin" };
         for (int i = 0; i < 3; i++) {
             pluginPage.add(new JLabel(labels[i]));
             JPanel row = new JPanel(new BorderLayout(8, 0));
@@ -99,7 +99,7 @@ public final class SettingsDialog extends JDialog {
         ram.setSelectedItem(CoreOptions.ramMb);
         JPanel memoryRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         memoryRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        memoryRow.add(new JLabel("RDRAM size (MB): ")); memoryRow.add(ram);
+        memoryRow.add(new JLabel("RDRAM Size (MB): ")); memoryRow.add(ram);
         memoryRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30)); advanced.add(memoryRow);
         advanced.add(new JLabel("8 MB: standard expansion RAM. 16–64 MB: experimental hacks."));
         advanced.add(tlb);

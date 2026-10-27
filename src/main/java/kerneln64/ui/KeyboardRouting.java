@@ -19,7 +19,7 @@ public final class KeyboardRouting {
     public static boolean dispatch(KeyEvent event) {
         Component source=event.getComponent();
         if(Main.cpu==null || !Main.cpu.running || Main.hMainWindow==null || Main.pif==null
-                || !(source instanceof Canvas || source==Main.hMainWindow)
+                || !gameSurface(source)
                 || (source!=Main.hMainWindow && SwingUtilities.getWindowAncestor(source)!=Main.hMainWindow)
                 || MenuSelectionManager.defaultManager().getSelectedPath().length!=0)return false;
         BasicKeyboardPlugin keyboard=Main.pif.controllerPlugin instanceof BasicKeyboardPlugin pad?pad:null;
@@ -39,6 +39,16 @@ public final class KeyboardRouting {
         }
         event.consume();return true;
     }
+    private static boolean gameSurface(Component source) {
+        if(source instanceof Canvas || source==Main.hMainWindow)return true;
+        // Firmware framebuffer views can leave focus on their Swing container.
+        // Keep editors, buttons, dialogs and menus under normal Swing routing.
+        return !Main.cheats.isEnabled() && source instanceof JComponent
+            && !(source instanceof javax.swing.text.JTextComponent || source instanceof AbstractButton
+                || source instanceof JComboBox<?> || source instanceof JList<?> || source instanceof JTree
+                || source instanceof JTable || source instanceof JSpinner || source instanceof JSlider)
+            && SwingUtilities.isDescendingFrom(source,Main.hMainWindow.getContentPane());
+    }
     private static boolean selectSlot(KeyEvent event) {
         if(event.getID()!=KeyEvent.KEY_PRESSED || event.getModifiersEx()!=0
                 || !(Main.hMainWindow.getJMenuBar() instanceof MenuBar menu))return false;
@@ -49,6 +59,7 @@ public final class KeyboardRouting {
         menu.selectStateSlot(slot);event.consume();return true;
     }
     public static void attach(Component canvas) {
+        canvas.addMouseListener(new MouseAdapter(){public void mousePressed(MouseEvent event){canvas.requestFocusInWindow();}});
         if(Main.hMainWindow.getKeyListeners().length>0)canvas.addKeyListener(Main.hMainWindow.getKeyListeners()[0]);
         canvas.addFocusListener(new FocusAdapter(){public void focusLost(FocusEvent e){
             release();

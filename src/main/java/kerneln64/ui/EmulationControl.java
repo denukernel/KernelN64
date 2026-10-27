@@ -73,7 +73,7 @@ public final class EmulationControl {
     public static void refreshTitle() {
         SwingUtilities.invokeLater(() -> {
             if (Main.hMainWindow != null) {
-                Main.hMainWindow.setTitle(Main.currentRomFile == null ? "KernelN64"
+                Main.hMainWindow.setTitle(Main.currentRomFile == null ? kerneln64.AppInfo.NAME
                     : EmulationStatus.windowTitle(Main.currentRomFile) + (paused() ? " [paused]" : ""));
                 if (Main.hMainWindow.getJMenuBar() instanceof MenuBar menu) menu.refreshEmulationControls();
             }

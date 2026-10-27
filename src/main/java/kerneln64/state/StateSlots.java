@@ -51,7 +51,7 @@ public final class StateSlots {
     public synchronized String name(int slot) {check(slot);return settings.getProperty("slot."+slot+".name","");}
     public synchronized String label(int slot) {
         String base=slot==0?"Legacy quick state":"Slot "+slot;
-        String name=name(slot);return name.isBlank()?base:base+" — "+name;
+        String name=name(slot);return name.isBlank()?base:base+" - "+name;
     }
     public Path path(int slot) {
         check(slot);

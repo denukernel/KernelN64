@@ -18,11 +18,11 @@ public final class D3D11Settings {
     public static void show(JFrame owner) {
         JPanel panel=new JPanel(new GridLayout(0,2,8,8));
         JSpinner w=new JSpinner(new SpinnerNumberModel(width,320,3840,80)),h=new JSpinner(new SpinnerNumberModel(height,240,2160,60));
-        JCheckBox lock=new JCheckBox("Lock window size",locked),sync=new JCheckBox("VSync",vsync),software=new JCheckBox("Use WARP software device",warp);
-        JCheckBox nativeSize=new JCheckBox("Render at window resolution (slower)",matchWindow);
-        JComboBox<String> filtering=new JComboBox<>(new String[]{"Game controlled","Force bilinear","Force nearest"});filtering.setSelectedIndex(filter);
-        panel.add(new JLabel("Render width:"));panel.add(w);panel.add(new JLabel("Render height:"));panel.add(h);panel.add(lock);panel.add(sync);panel.add(software);panel.add(nativeSize);
-        panel.add(new JLabel("Texture filtering:"));panel.add(filtering);
+        JCheckBox lock=new JCheckBox("Lock Window Size",locked),sync=new JCheckBox("VSync",vsync),software=new JCheckBox("Use WARP Software Device",warp);
+        JCheckBox nativeSize=new JCheckBox("Render at Window Resolution (Slower)",matchWindow);
+        JComboBox<String> filtering=new JComboBox<>(new String[]{"Game Controlled","Force Bilinear","Force Nearest"});filtering.setSelectedIndex(filter);
+        panel.add(new JLabel("Render Width:"));panel.add(w);panel.add(new JLabel("Render Height:"));panel.add(h);panel.add(lock);panel.add(sync);panel.add(software);panel.add(nativeSize);
+        panel.add(new JLabel("Texture Filtering:"));panel.add(filtering);
         panel.add(new JLabel("Experimental N64 D3D11 renderer."));panel.add(new JLabel("Resolution and filtering apply live. Device changes need restart."));
         if(JOptionPane.showConfirmDialog(owner,panel,"Direct3D 11 Settings",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)==JOptionPane.OK_OPTION) {
             matchWindow=nativeSize.isSelected();width=((Number)w.getValue()).intValue();height=((Number)h.getValue()).intValue();locked=lock.isSelected();vsync=sync.isSelected();warp=software.isSelected();filter=filtering.getSelectedIndex();

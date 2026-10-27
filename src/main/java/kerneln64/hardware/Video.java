@@ -210,6 +210,9 @@ public class Video {
         }
         Screenshots.service();
         EmulationStatus.graphicsNanos += System.nanoTime() - graphicsStart;
+        kerneln64.debugger.PerformanceProfiler.add(3,System.nanoTime()-graphicsStart);
+        kerneln64.debugger.DisplayListInspector.frame();
+        kerneln64.export.SceneExport.boundary();
         
         // High-precision speed-aware frame limiter
         if (Main.FrameLimit) {
@@ -229,6 +232,7 @@ public class Video {
             // Limit catch-up to one VI after a slow frame or a pause.
             lastTimeNano = Math.max(nextFrameTime, now - targetIntervalNano);
             EmulationStatus.idleNanos += now - idleStart;
+            kerneln64.debugger.PerformanceProfiler.add(4,now-idleStart);
         } else lastTimeNano = System.nanoTime();
         
         EmulationStatus.vi();

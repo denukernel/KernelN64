@@ -9,8 +9,12 @@ The Cheats window says **SM64 decomp / matched ELF**. Presets use this build's
 addresses. Audio-reader guards use this build's instruction values, too.
 Existing unchanged stock presets migrate when loaded; names, groups and enabled
 states remain. Untagged custom codes or codes saved for a different ROM build
-start disabled for address review. Converted and generated entries carry a ROM
-hash so loading the file again cannot shift them twice.
+start disabled for address review. Converted and generated entries carry the ROM
+hash and verified ELF layout identity so loading the file again cannot shift them twice.
+The layout identity includes BSS symbol addresses: rebuilding can move controller
+and Mario state variables without changing the ROM hash. Recognizable generated
+presets with the older ROM-only marker are regenerated from their retail originals,
+preserving enabled states. Edited/custom legacy entries start disabled for review.
 
 To use an internet code, choose **Add** or **Edit** and paste the US retail
 code normally. The paste handler converts the complete block before inserting

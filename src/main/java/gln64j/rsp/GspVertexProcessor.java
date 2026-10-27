@@ -78,6 +78,7 @@ final class GspVertexProcessor {
 			vertex.color[3] = (state.rdram.get((address + i) + 15) & 0xFF) * 0.0039215689f;
 
 			Math3D.transformVertex(vertex.vtx, state.matrix.combined);
+            vertex.exportVertex.remember(vertex.vtx, state.matrix.projection);
 
 			if (vertex.vtx[0] < -vertex.vtx[3])
 				vertex.clip[0] = -1.0f;
@@ -240,8 +241,10 @@ final class GspVertexProcessor {
 			state.vertices[vtx].tex[1] = ((short) (val & Gbi.SR_MASK_16)) * Gbi.FIXED2FLOATRECIP5;
 			break;
 		case Gbi.G_MWO_POINT_XYSCREEN:
+            state.vertices[vtx].exportVertex.invalidate();
 			break;
 		case Gbi.G_MWO_POINT_ZSCREEN:
+            state.vertices[vtx].exportVertex.invalidate();
 			break;
 		}
 	}
@@ -261,6 +264,8 @@ final class GspVertexProcessor {
 			vert.vtx[2] += state.vertices[0].vtx[2];
 			vert.vtx[3] += state.vertices[0].vtx[3];
 		}
+
+        vert.exportVertex.remember(vert.vtx, state.matrix.projection);
 
 		if ((state.geometryMode & Gbi.G_ZBUFFER) == 0) {
 			vert.vtx[2] = -vert.vtx[3];

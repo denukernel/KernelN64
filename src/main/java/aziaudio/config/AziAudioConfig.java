@@ -8,11 +8,11 @@ public class AziAudioConfig extends JDialog {
     private final JSlider volume = slider(0, 100, AziAudioSettings.volume, 20);
     private final JSlider balance = slider(-100, 100, AziAudioSettings.balance, 100);
     private final JCheckBox mute = new JCheckBox("Mute", AziAudioSettings.mute);
-    private final JCheckBox mono = new JCheckBox("Mono output", AziAudioSettings.mono);
-    private final JCheckBox swap = new JCheckBox("Swap left and right channels", AziAudioSettings.swapChannels);
-    private final JCheckBox fastMute = new JCheckBox("Mute during fast-forward", AziAudioSettings.muteFastForward);
-    private final JCheckBox sync = new JCheckBox("Sync audio to game", AziAudioSettings.syncAudio);
-    private final JCheckBox force = new JCheckBox("Force audio sync (compatibility)", AziAudioSettings.forceOldSync);
+    private final JCheckBox mono = new JCheckBox("Mono Output", AziAudioSettings.mono);
+    private final JCheckBox swap = new JCheckBox("Swap Left and Right Channels", AziAudioSettings.swapChannels);
+    private final JCheckBox fastMute = new JCheckBox("Mute During Fast-Forward", AziAudioSettings.muteFastForward);
+    private final JCheckBox sync = new JCheckBox("Sync Audio to Game", AziAudioSettings.syncAudio);
+    private final JCheckBox force = new JCheckBox("Force Audio Sync (Compatibility)", AziAudioSettings.forceOldSync);
     private final JCheckBox ai = new JCheckBox("Emulate AI (Audio Interface)", AziAudioSettings.aiEmulation);
     private final JCheckBox hle = new JCheckBox("High Level Emulation (HLE)", AziAudioSettings.hle);
     private final JComboBox<String> latency = new JComboBox<>(new String[] {
@@ -27,17 +27,17 @@ public class AziAudioConfig extends JDialog {
         JPanel playback = page();
         playback.add(new JLabel("Volume:")); playback.add(volume); playback.add(mute);
         playback.add(Box.createVerticalStrut(10));
-        playback.add(new JLabel("Stereo balance (left / center / right):")); playback.add(balance);
+        playback.add(new JLabel("Stereo Balance (Left / Center / Right):")); playback.add(balance);
         playback.add(mono); playback.add(swap); playback.add(fastMute);
         playback.add(Box.createVerticalStrut(10));
-        playback.add(new JLabel("Audio buffer target:")); playback.add(latency);
+        playback.add(new JLabel("Audio Buffer Target:")); playback.add(latency);
         playback.add(new JLabel("Actual latency also depends on the audio device."));
         latency.setSelectedIndex(2);
         for (int i = 0; i < DIVIDERS.length; i++) if (AziAudioSettings.bufferDivider == DIVIDERS[i]) latency.setSelectedIndex(i);
         mute.addActionListener(e -> volume.setEnabled(!mute.isSelected()));
         volume.setEnabled(!mute.isSelected());
         JPanel advanced = page();
-        advanced.add(new JLabel("Resampling quality (Java audio backend):")); advanced.add(quality);
+        advanced.add(new JLabel("Resampling Quality (Java Audio Backend):")); advanced.add(quality);
         quality.setSelectedIndex(AziAudioSettings.interpolation);
         quality.setEnabled(!(Boolean.getBoolean("kerneln64.nativeAudio") || Boolean.getBoolean("jario64.nativeAudio")));
         advanced.add(Box.createVerticalStrut(15));

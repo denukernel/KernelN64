@@ -23,16 +23,16 @@ public final class DebuggerDialog extends JDialog {
     private final Cpu cpu;
     private final JLabel status = new JLabel("Connecting...");
     private final JTextField codeAddress = new JTextField("80000000", 10), memoryAddress = new JTextField("80000000", 10);
-    private final JCheckBox follow = new JCheckBox("Follow PC", true), tracing = new JCheckBox("Record trace (last 1024 instructions)");
+    private final JCheckBox follow = new JCheckBox("Follow PC", true), tracing = new JCheckBox("Record Trace (Last 1024 Instructions)");
     private final DefaultTableModel code = readOnly("", "Address", "Opcode", "Instruction");
-    private final DefaultTableModel registers = new DefaultTableModel(new String[]{"Register", "64-bit hexadecimal"}, 0) {
+    private final DefaultTableModel registers = new DefaultTableModel(new String[]{"Register", "64-Bit Hexadecimal"}, 0) {
         public boolean isCellEditable(int row, int col) { return col == 1 && row > 0 && row < 32 && cpu.debugger.paused; }
         public void setValueAt(Object value, int row, int col) {
             if (updating) { super.setValueAt(value,row,col); return; }
             action(() -> { cpu.debugger.requirePaused(); cpu.GPR[row] = Long.parseUnsignedLong(clean(value.toString()),16); });
         }
     };
-    private final DefaultTableModel cp0 = readOnly("Register", "Hex value"), fpr = readOnly("FPR", "Raw 64-bit value", "Double interpretation");
+    private final DefaultTableModel cp0 = readOnly("Register", "Hex Value"), fpr = readOnly("FPR", "Raw 64-Bit Value", "Double Interpretation");
     private final DefaultTableModel memory;
     private final DefaultListModel<String> breaks = new DefaultListModel<>();
     private final JList<String> breakpointList = new JList<>(breaks);
@@ -136,7 +136,7 @@ public final class DebuggerDialog extends JDialog {
     private void addBreakpoint(int type){
         JTextField address=new JTextField(codeAddress.getText()),length=new JTextField("1");JPanel fields=new JPanel(new GridLayout(0,2));fields.add(new JLabel("Address (hex)"));fields.add(address);
         if(type!=0){fields.add(new JLabel("Length (decimal)"));fields.add(length);}
-        if(JOptionPane.showConfirmDialog(this,fields,"Add breakpoint",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+        if(JOptionPane.showConfirmDialog(this,fields,"Add Breakpoint",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
         try{int a=hex(address.getText()),n=Integer.parseInt(length.getText());if(n<1||n>0x4000000)throw new IllegalArgumentException("Invalid length");
             action(()->{if(type==0){if((a&3)!=0)throw new IllegalArgumentException("Execution address must be word aligned");cpu.debugger.execute.add(a);}else cpu.debugger.watches.add(new DebuggerCore.Watch(DebuggerCore.physical(a),n,type==1,type==2));});
         }catch(Exception e){status.setText(e.getMessage());}
@@ -146,7 +146,7 @@ public final class DebuggerDialog extends JDialog {
         String length=JOptionPane.showInputDialog(this,"Length in bytes (1–65536)","512");if(length==null)return;
         try{int address=hex(memoryAddress.getText()),count=Integer.parseInt(length);Path path=chooser.getSelectedFile().toPath();
             if(count<1||count>65536)throw new IllegalArgumentException("Dump 1–65536 bytes");
-            if(Files.exists(path)&&JOptionPane.showConfirmDialog(this,"Replace "+path.getFileName()+"?","Memory dump",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION)return;
+            if(Files.exists(path)&&JOptionPane.showConfirmDialog(this,"Replace "+path.getFileName()+"?","Memory Dump",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION)return;
             CompletableFuture.runAsync(()->{try{byte[][] bytes=new byte[1][];cpu.submitCommand(()->{guard();bytes[0]=cpu.debugger.read(address,count);}).get(10,TimeUnit.SECONDS);Files.write(path,bytes[0]);}catch(Exception e){throw new CompletionException(e);}}).whenComplete((v,e)->SwingUtilities.invokeLater(()->status.setText(e==null?"Memory dump saved: "+path:message(e))));
         }catch(Exception e){status.setText(e.getMessage());}
     }

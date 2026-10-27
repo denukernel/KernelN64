@@ -5,8 +5,10 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("KernelN64")]
-[assembly: System.Reflection.AssemblyProduct("KernelN64")]
+[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyTitle("KernelN64 3.0")]
+[assembly: System.Reflection.AssemblyProduct("KernelN64 3.0")]
 
 // Small Windows entry point for tools that require an EXE. Never invokes a shell.
 internal static class Launcher {
@@ -70,6 +72,7 @@ internal static class Launcher {
                 args[i] = Path.GetFullPath(args[i]);
                 if (!File.Exists(args[i])) throw new FileNotFoundException("File not found", args[i]);
             }
+            if (!check && InstanceHandoff.TryForward(args)) return 0;
             string java = Path.Combine(app, "runtime", "bin", "javaw.exe");
             if (!File.Exists(java) || !File.Exists(Path.Combine(app, "app.jar")))
                 throw new FileNotFoundException("Launcher files are missing. Run launcher\\Build.ps1 or keep the complete portable folder together.");
@@ -78,7 +81,7 @@ internal static class Launcher {
             StringBuilder command = new StringBuilder();
             if (check) command.Append("-version");
             else {
-                command.Append("-Xmx1g --enable-native-access=ALL-UNNAMED ");
+                command.Append("-Xms64m -Xmx512m -Dsun.java2d.d3d=false --enable-native-access=ALL-UNNAMED ");
                 command.Append(Quote("-Djava.library.path=" + Path.Combine(app, "lib"))).Append(' ');
                 command.Append("-cp ").Append(Quote(Path.Combine(app, "app.jar") + ";" + Path.Combine(app, "lib", "*"))).Append(" kerneln64.Main");
                 foreach (string argument in args) command.Append(' ').Append(Quote(argument));
@@ -100,13 +103,13 @@ internal static class Launcher {
                         if (job == IntPtr.Zero) log.WriteLine("Child process tracking unavailable on this host.");
                         process.BeginOutputReadLine(); process.BeginErrorReadLine(); process.WaitForExit();
                         int code = process.ExitCode; log.WriteLine("Exit code: " + code);
-                        if (code != 0 && !check) MessageBox.Show("KernelN64 exited with code " + code + ".\nLog: " + logPath, "KernelN64", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        if (code != 0 && !check) MessageBox.Show("KernelN64 3.0 exited with code " + code + ".\nLog: " + logPath, "KernelN64", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         return code;
                     } finally { if (job != IntPtr.Zero) CloseHandle(job); }
                 }
             }
         } catch (Exception error) {
-            MessageBox.Show(error.Message + (logPath == null ? "" : "\nLog: " + logPath), "KernelN64 Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1;
+            MessageBox.Show(error.Message + (logPath == null ? "" : "\nLog: " + logPath), "KernelN64 3.0 Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1;
         }
     }
 }

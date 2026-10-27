@@ -434,14 +434,11 @@ final class TextureUploads {
 
 	static void prune(TextureCache state) {
 		while (state.cachedBytes > state.maxBytes) {
-			if (state.stack.bottom != state.dummy) {
-				state.cachedBytes -= state.stack.bottom.textureBytes;
-				state.stack.removeBottom();
-			} else if (state.dummy.higher != null) {
-				state.stack.remove(state.dummy.higher);
-				state.cachedBytes -= state.dummy.higher.textureBytes;
-			}
-			// may need else, can get stuck in this loop
+			CachedTexture victim = state.stack.bottom;
+			if (victim == state.dummy) victim = victim.higher;
+			if (victim == null) break;
+			state.cachedBytes -= victim.textureBytes;
+			state.stack.remove(victim);
 		}
 	}
 

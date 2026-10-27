@@ -44,35 +44,82 @@ import static kerneln64.Main.*;
 
 /** Desktop application startup and command-line ROM loading. */
 public final class ApplicationStartup {
+    private static volatile boolean menusPending;
+    private static volatile boolean booting;
+    private static final java.util.concurrent.CompletableFuture<Void> windowReady = new java.util.concurrent.CompletableFuture<>();
+    private static final java.util.concurrent.CompletableFuture<Void> graphicsReady = new java.util.concurrent.CompletableFuture<>();
     private ApplicationStartup() {}
 
+    static void awaitWindow() {
+        if (booting) windowReady.join();
+    }
+
+    static void completeWindow() {
+        graphicsReady.complete(null);
+        if (!menusPending) return;
+        javax.swing.SwingUtilities.invokeLater(() -> {
+            if (!menusPending) return;
+            menusPending = false;
+            hMainWindow.setJMenuBar(new MenuBar());
+            hMainWindow.pack();
+            MainWindowVisibility.restore();
+        });
+    }
+
 	public static void main(String[] args)  {
+        LaunchArguments arguments;
         try {
-            LaunchArguments arguments = LaunchArguments.parse(args);
+            arguments = LaunchArguments.parse(args);
             if (arguments.help()) { System.out.println(LaunchArguments.HELP); return; }
             if(!SingleInstance.start(arguments))return;
         } catch (IllegalArgumentException error) { System.err.println(error.getMessage()); System.err.println(LaunchArguments.HELP); System.exit(2); return; }
         catch(IOException error){System.err.println(error.getMessage());return;}
 
-		try {
-			UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-		} catch (Exception ex) {
-			ex.printStackTrace();
-		}
-
 		Debug.init();
 		loadConfig();
+        if (arguments.rom() != null) {
+            booting = true;
+            SingleInstance.prepareInitialRom();
+            if (config.getProperty("GFX_PLUGIN", "gln64j.GLN64jPlugin").matches("gln64j\\.GLN64jPlugin|kernel64gl\\.Kernel64GLPlugin")) {
+                Thread graphics = new Thread(() -> {
+                    try {
+                        kernel64gl.engine.opengl.NativeLibraries.install();
+                        var factory = javax.media.opengl.GLDrawableFactory.getFactory();
+                        if (factory.canCreateGLPbuffer()) {
+                            var buffer = factory.createGLPbuffer(new javax.media.opengl.GLCapabilities(), null, 1, 1, null);
+                            try {
+                                var context = buffer.getContext();
+                                if (context.makeCurrent() != javax.media.opengl.GLContext.CONTEXT_NOT_CURRENT) context.release();
+                                graphicsReady.join();
+                            } finally { buffer.destroy(); }
+                        }
+                    } catch (RuntimeException | LinkageError ignored) {
+                        // The selected plugin reports any initialization failure normally.
+                    }
+                }, "KernelN64 graphics startup");
+                graphics.setDaemon(true);
+                graphics.start();
+            }
+        }
+
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        } catch (Exception ex) {
+            ex.printStackTrace();
+        }
 
 		int WindowWidth = 640;
 		int WindowHeight = 480;
 
-        try { initializeHardware(); }
+        // ROM loading creates fresh hardware. An external launch does not need
+        // a second, unused machine before the ROM has even been read.
+        try { if (arguments.rom() == null) initializeHardware(); }
         catch (MemoryException error) {
             System.err.println("Failed to initialize application: " + error.getMessage());
             return;
         }
 
-		hMainWindow = new JFrame("KernelN64");
+		hMainWindow = new JFrame(kerneln64.AppInfo.NAME);
         KeyboardRouting.install();
         EmulationControl.install();
         hMainWindow.addWindowFocusListener(new WindowAdapter(){
@@ -131,7 +178,8 @@ public final class ApplicationStartup {
 			}
 		});
 
-		hMainWindow.setJMenuBar(new MenuBar());
+        menusPending = arguments.rom() != null;
+        if (!menusPending) hMainWindow.setJMenuBar(new MenuBar());
 
 		panel = new JPanel();
 		panel.setPreferredSize(new java.awt.Dimension(WindowWidth, WindowHeight));
@@ -148,8 +196,10 @@ public final class ApplicationStartup {
 			System.err.println("Could not load application icon.");
 		}
 
-		hMainWindow.pack();
-        MainWindowVisibility.showInitial();
+        if (!menusPending) {
+            hMainWindow.pack();
+            MainWindowVisibility.showInitial();
+        }
 
 		// Plugins
 		URL url = null;
@@ -181,7 +231,7 @@ public final class ApplicationStartup {
 			System.out.printf("Plugins Setup\n");
 
 
-        IdleScreen.show();
+        windowReady.complete(null);
         SingleInstance.ready();
 	}
 }

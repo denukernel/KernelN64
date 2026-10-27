@@ -17,6 +17,9 @@ public final class CheatEngine {
     private static final List<Code> DISPLAY_LIST_GUARDS=Arrays.stream(Sm64DisplayListCodes.GUARDS).map(g->new Code(0xD1000000|g[0],g[1])).toList();
     private volatile List<List<Code>> programs = List.of();
     private volatile boolean button;
+    private volatile boolean firmware;
+    public boolean isEnabled() { return !firmware; }
+    public void setFirmware(boolean firmware) { clear(); this.firmware=firmware; }
     public volatile int musicBurstShift;
     public int musicCountdown(Cpu cpu,int instruction,int normal){return Sm64BurstMusicCodes.countdown(cpu,trackedRam,musicBurstShift,instruction,normal);}
     private boolean runtimeReady;
@@ -74,12 +77,13 @@ public final class CheatEngine {
         for(int i=0;i<size;i++){int b=value>>>((size-1-i)*8)&255;bytes.merge(address+i,b,(old,next)->old.equals(next)?old:-1);}
     }
     public void clear() { programs = List.of(); musicBurstShift=0; button = false; patches.clear();trackedRam=null;resetBootPhase(); }
-    public void pressButton() { button = true; }
+    public void pressButton() { if(!firmware)button = true; }
     public void resetBootPhase() { musicBurstShift=0;runtimeReady = false; }
     public boolean hasSamplePrograms() { return programs.stream().anyMatch(this::sampleProgram); }
 
     /** VI also runs during IPL3, while the boot code still verifies RDRAM. */
     public void applyRuntime(ByteBuffer ram, Cpu cpu) {
+        if(firmware)return;
         List<List<Code>> selected=programs;
         reconcile(ram,cpu,selected);
         if (!runtimeReady) {
@@ -95,6 +99,7 @@ public final class CheatEngine {
     }
 
     public void setCodes(String text) {
+        if(firmware)return;
         text=Sm64BurstMusicCodes.upgrade(text);
         if(text.lines().anyMatch(line->line.strip().equalsIgnoreCase("[CHEAT]"))) {
             var entries=CheatRepository.parseStructure(text);
@@ -193,10 +198,11 @@ public final class CheatEngine {
         return (((((value>>>8)+0x2B)^0x84)&255)<<8)|(((value+0x2B)^0x85)&255);
     }
     public void apply(ByteBuffer ram, Cpu cpu, boolean boot) {
+        if(firmware)return;
         List<List<Code>> selected=programs;reconcile(ram,cpu,selected);execute(ram,cpu,boot,selected);
     }
     /** Guest memory is modified only by this method/VI on the emulation thread. */
-    public void synchronize(ByteBuffer ram,Cpu cpu) { musicBurstShift=0;reconcile(ram,cpu,programs); }
+    public void synchronize(ByteBuffer ram,Cpu cpu) { if(firmware)return;musicBurstShift=0;reconcile(ram,cpu,programs); }
     private void reconcile(ByteBuffer ram,Cpu cpu,List<List<Code>> selected) {
         if(trackedRam!=ram){musicBurstShift=0;patches.clear();trackedRam=ram;}
         Set<List<Code>> wanted=new HashSet<>(selected);
@@ -353,6 +359,7 @@ public final class CheatEngine {
         return state;
     }
     public void restoreUndo(UndoState state,ByteBuffer ram) {
+        if(firmware){clear();return;}
         musicBurstShift=0;patches.clear();trackedRam=ram;
         if(state!=null)patches.putAll(state.patches);
         resetBootPhase();

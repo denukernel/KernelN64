@@ -274,10 +274,10 @@ public class AudioCode {
         while (running) {
             synchronized (this) {
                 bufferAudio();
-                // The secondary DMA slot is a queue entry, not a replaceable buffer.
-                // Backpressure also applies when optional audio sync is disabled.
-                if (m_AI_DMASecondaryBytes <= 0
-                        && (!configSyncAudio || m_BufferRemaining < m_MaxBufferSize)) {
+                // Accept the second hardware DMA even when the host ring is full.
+                // Large firmware samples otherwise block the CPU before it can
+                // finish programming AI. A full secondary slot still applies backpressure.
+                if (m_AI_DMASecondaryBytes <= 0) {
                     m_AI_DMASecondaryBuffer = start;
                     m_AI_DMASecondaryOffset = 0;
                     m_AI_DMASecondaryBytes = length;

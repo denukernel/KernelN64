@@ -287,13 +287,9 @@ public class Cop1 {
     
     public Runnable r4300i_COP1_S_NEG = new Runnable() {
         public void run() {
-            float val = FPR[fs].getF(fs);
-            // FIX: Guard against NaN and Infinity before BigDecimal conversion
-            if (Float.isNaN(val) || Float.isInfinite(val)) {
-                FPR[fd].setF(fd, -val); // Handle negation directly
-                return;
-            }
-            FPR[fd].setF(fd, BigDecimal.valueOf(val).negate(floatContext[roundingModel]).floatValue());
+            // NEG changes only the sign bit; decimal rounding allocates and
+            // changes valid binary32 values (including signed zero).
+            FPR[fd].DW = (FPR[fs].DW ^ 0x80000000L) & 0xFFFFFFFFL;
         }
     };
     

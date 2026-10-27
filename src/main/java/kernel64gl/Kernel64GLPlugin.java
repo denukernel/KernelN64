@@ -57,7 +57,7 @@ public final class Kernel64GLPlugin extends HlePlugin {
     }
     @Override public void pluginConfig(JFrame parent) {new Kernel64GLConfig(parent).setVisible(true);}
     @Override public void pluginAbout(JFrame parent) {
-        JOptionPane.showMessageDialog(parent,"Kernel64GL\njava opengl graphics with independent settings.\nindependent decoder, texture cache and GLSL renderer.\nvsync is bypassed during fast mode.\nexperimental; compatibility is scene dependent.","Kernel64GL",JOptionPane.INFORMATION_MESSAGE);
+        JOptionPane.showMessageDialog(parent,"Kernel64GL\nJava OpenGL graphics with independent settings.\nIndependent decoder, texture cache and GLSL renderer.\nVSync is bypassed during fast mode.\nExperimental; compatibility is scene dependent.","Kernel64GL",JOptionPane.INFORMATION_MESSAGE);
     }
     @Override public void getPluginInfo(PluginInfo info) {
         info.name="Kernel64GL";info.version=0x0103;info.type=PLUGIN_TYPE_GFX;

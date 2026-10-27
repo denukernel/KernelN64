@@ -70,8 +70,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $runtime 'bin/javaw.exe'))) {
     & (Join-Path $Jdk 'bin/jlink.exe') --add-modules java.base,java.desktop,java.logging,java.management,jdk.unsupported --strip-debug --no-header-files --no-man-pages --output $runtime
     if ($LASTEXITCODE -ne 0) { throw 'Bundled Java runtime creation failed' }
 }
+& (Join-Path $PSScriptRoot 'BuildStartupCache.ps1') -Jdk $Jdk
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-& $compiler /nologo /target:winexe /platform:x64 /reference:System.Windows.Forms.dll "/win32icon:$(Join-Path $projectRoot 'assets/kerneln64.ico')" "/out:$outputRoot/KernelN64.exe" (Join-Path $PSScriptRoot 'Launcher.cs')
+& $compiler /nologo /target:winexe /platform:x64 /reference:System.Windows.Forms.dll "/win32icon:$(Join-Path $projectRoot 'assets/kerneln64.ico')" "/out:$outputRoot/KernelN64.exe" (Join-Path $PSScriptRoot 'Launcher.cs') (Join-Path $PSScriptRoot 'InstanceHandoff.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Launcher compilation failed' }
 Copy-Item -LiteralPath (Join-Path $outputRoot 'KernelN64.exe') -Destination (Join-Path $projectRoot 'KernelN64.exe') -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot 'README.md') -Destination $outputRoot -Force
@@ -116,7 +117,7 @@ if (Test-Path -LiteralPath $codeSource) {
 Write-Output "Built: $outputRoot/KernelN64.exe"
 Write-Output "Project launcher: $projectRoot/KernelN64.exe"
 
-foreach ($guide in @('Lua-scripting.md', 'Kernel64GL.md', 'Controller-settings.md')) {
+foreach ($guide in @('Lua-scripting.md', 'Kernel64GL.md', 'Controller-settings.md', '3D-exporter.md')) {
     New-Item -ItemType Directory -Force -Path (Join-Path $outputRoot 'docs') | Out-Null
     Copy-Item -LiteralPath (Join-Path $projectRoot "docs/$guide") -Destination (Join-Path $outputRoot 'docs') -Force
 }

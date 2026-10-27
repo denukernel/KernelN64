@@ -518,7 +518,7 @@ public class Cpu {
                 if (!displayedPause) { kerneln64.ui.PausedFrame.show(this); displayedPause = true; }
                 java.util.concurrent.locks.LockSupport.parkNanos(2_000_000); continue;
             }
-            if (displayedPause) { kerneln64.ui.PausedFrame.hide(this); displayedPause = false; }
+            if (displayedPause) { kerneln64.debugger.PerformanceProfiler.baseline(); kerneln64.ui.PausedFrame.hide(this); displayedPause = false; }
             if (Rewind.service()) continue;
             try {
                 fetchInstruction();

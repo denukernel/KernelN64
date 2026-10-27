@@ -184,6 +184,19 @@ public class TextureCache {
 	gDPTile loadTile = new gDPTile();
     int stateLoadTileIndex = 7;
 
+    public kerneln64.export.Scene.Texture exportTexture(int unit, boolean ia16) {
+        CachedTexture source = current[unit];
+        if (source == null || source.realWidth <= 0 || source.realHeight <= 0) return null;
+        if ((long)source.realWidth * source.realHeight > 4_194_304)
+            throw new IllegalArgumentException("Texture exceeds export size limit");
+        return kerneln64.export.SceneExport.texture(source, () ->
+            kerneln64.export.CpuTexture.decode(sink -> {
+                if (textureMode == TEXTUREMODE_BGIMAGE)
+                    source.loadBackground(ia16, textureBitDepth, rdram, sink, bgImage.width, bgImage.height, bgImage.size, bgImage.address);
+                else source.load(ia16, textureBitDepth, tmem.duplicate(), sink);
+            }));
+    }
+
     public void stateLoaded() {
         loadTile = tiles[stateLoadTileIndex];
         resetTextureTile();
@@ -447,8 +460,8 @@ public class TextureCache {
 	    changed = 0;
 	    current[0] = null;
 	    current[1] = null;
-	    stack.init(gl);
-	    cachedBytes = 0;
+	    // Display-list state resets must retain host textures and their byte
+	    // accounting. Dropping the list here leaks every existing GL texture.
 	    textureMode = 0;
 	    loadType = 0;
 	    hits = 0;

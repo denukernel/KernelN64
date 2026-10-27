@@ -40,3 +40,6 @@
 *.lib
 AGENTS.md
 README.md
+
+# Local 3D scene exports contain game assets.
+Exports/

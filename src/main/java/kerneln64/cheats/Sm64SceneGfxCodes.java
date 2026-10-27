@@ -95,7 +95,7 @@ public final class Sm64SceneGfxCodes {
         String tag=String.format(Locale.ROOT,"level %d / %06X",c.level,c.base);
         var entry=new CheatRepository.Entry("GFX\\Captured scenes\\"+tag+String.format(Locale.ROOT," / %08X",c.commands.hashCode())+"\\"+name,
             "captured original Fast3D scene, ROM SHA-256 "+c.hash+". "+detail+". "+writes.size()+" halfword writes. level and two immutable executed vertex-load commands guard every write. only captured batches/materials are covered; effects can be occluded or overridden by later commands. disable before generating again. guards and allocation-aware undo require KernelN64. other engines/hardware untested. source: kernel64gl/engine/opcodes/F3d.java and the executed RSP input; N64 vertices are 16 bytes with signed xyz at offsets 0/2/4.",code.toString().strip(),false,"gfx-"+tag+"-"+group);
-        entry.addressing=c.hash;out.add(entry);
+        entry.addressing=Main.decompCheats==null?c.hash:Main.decompCheats.hash;out.add(entry);
     }
     private static void guardWord(StringBuilder out,int at,int word){line(out,0xD1,at,word>>>16);line(out,0xD1,at+2,word&65535);}
     private static void line(StringBuilder out,int type,int at,int value){out.append(String.format(Locale.ROOT,"%08X %04X%n",type<<24|at,value));}

@@ -21,7 +21,12 @@ import javax.swing.tree.*;
 /** Project64-style grouped checkboxes, notes and a named custom-code editor. */
 public final class CheatDialog extends JDialog {
     private static CheatDialog active;
+    static void closeForRomChange() {
+        CheatDialog previous=active;
+        if(previous!=null)SwingUtilities.invokeLater(previous::dispose);
+    }
     public static void open()throws IOException {
+        if(!Main.cheats.isEnabled())throw new IOException("GameShark codes are disabled for firmware ROMs.");
         if(active!=null && active.isDisplayable() && active.rom.equals(Main.currentRomFile)) {
             active.setVisible(true);active.toFront();active.requestFocus();return;
         }
@@ -43,7 +48,7 @@ public final class CheatDialog extends JDialog {
         status.setToolTipText("Cheat file: "+path.toAbsolutePath().normalize()+" | "+AudioCodeSelection.HELP);
         JPanel content=new JPanel(new BorderLayout(8,8));content.setBorder(BorderFactory.createEmptyBorder(10,10,10,10));setContentPane(content);
         JPanel filter=new JPanel(new BorderLayout(8,0));
-        JCheckBox compatibility=new JCheckBox("SM64 US / legacy codes",Main.sm64UsCheats);
+        JCheckBox compatibility=new JCheckBox("SM64 US / Legacy Codes",Main.sm64UsCheats);
         compatibility.setEnabled(!Main.decompCheatsRejected);
         compatibility.setToolTipText(Main.decompCheats==null?"For US-based SM64 hacks. For a decomp build, keep its matching .elf beside the ROM.":"Presets and pasted US codes use "+Main.decompCheats.elfPath+". The editor displays native build addresses.");
         JPanel identity=new JPanel(new BorderLayout());identity.add(new JLabel(Main.cheatProfile.label()));identity.add(compatibility,BorderLayout.EAST);filter.add(identity,BorderLayout.NORTH);

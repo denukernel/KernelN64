@@ -19,7 +19,7 @@ public final class PluginSettings {
         { "basiccontroller.BasicKeyboardPlugin", "basiccontroller.NoControllerPlugin" }
     };
     static final String[][] NAMES = {
-        { "glN64j (recommended)", "CFB (framebuffer only)", "Direct3D 11 (experimental)", "Kernel64GL (java opengl)" },
+        { "glN64j (recommended)", "CFB (framebuffer only)", "Direct3D 11 (experimental)", "Kernel64GL (Java OpenGL)" },
         { "Azimer HLE Audio (recommended)", "Basic Audio (fallback)" },
         { "Basic Keyboard", "None (controller disconnected)" }
     };

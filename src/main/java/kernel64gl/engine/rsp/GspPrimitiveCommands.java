@@ -33,7 +33,8 @@ final class GspPrimitiveCommands {
     private GspPrimitiveCommands() {}
 
 	static void gSPTriangle(Gsp state, int v0, int v1, int v2, int flag) {
-		if ((v0 < 80) && (v1 < 80) && (v2 < 80)) {
+		if ((v0 >= 0 && v0 < 80) && (v1 >= 0 && v1 < 80) && (v2 >= 0 && v2 < 80)) {
+            if (kerneln64.export.SceneExport.active()) SceneCapture.triangle(state, v0, v1, v2);
 			// Don't bother with triangles completely outside clipping frustrum
 			if (((state.vertices[v0].clip[0] < 0.0f) && (state.vertices[v1].clip[0] < 0.0f) && (state.vertices[v2].clip[0] < 0.0f))
 					|| ((state.vertices[v0].clip[0] > 0.0f) && (state.vertices[v1].clip[0] > 0.0f) && (state.vertices[v2].clip[0] > 0.0f))

@@ -302,6 +302,7 @@ public class OpenGlGdp {
 
         if ((Rsp.gdp.changed & Gdp.CHANGED_COLORBUFFER) != 0) {
             hDC.swapBuffers();
+            kerneln64.ui.LaunchTiming.firstFrame();
             Rsp.gdp.changed &= ~Gdp.CHANGED_COLORBUFFER;
         }
 
@@ -336,6 +337,13 @@ public class OpenGlGdp {
     }
     
     // called by Gdp.setDepthImage
+    public static void prepareSceneExport() {
+        if (Rsp.gsp.changed != 0 || Rsp.gdp.changed != 0 || cache.changed != 0) {
+            OpenGl.OGL_GspUpdateStates();
+            OGL_GdpUpdateStates();
+        }
+    }
+
     public static void OGL_ClearDepthBuffer(boolean depthUpdate) {
         OpenGl.OGL_GspUpdateStates();
         

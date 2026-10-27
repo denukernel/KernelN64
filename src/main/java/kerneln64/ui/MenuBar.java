@@ -24,13 +24,17 @@ import java.awt.*;
 public class MenuBar extends JMenuBar {
     private StateSlotMenu stateSlots;
     private JMenuItem pauseEmulation, endEmulation;
+    private JMenuItem cheatCodes, gameSharkButton;
     private boolean ending;
 
     void refreshEmulationControls() {
         if (pauseEmulation == null) return;
         boolean running = Main.cpu != null && Main.cpu.running && !ending;
         pauseEmulation.setEnabled(running); endEmulation.setEnabled(running);
-        pauseEmulation.setText(EmulationControl.paused() ? "Resume emulation" : "Pause emulation");
+        pauseEmulation.setText(EmulationControl.paused() ? "Resume Emulation" : "Pause Emulation");
+        boolean cheatsAvailable=running && Main.cheats.isEnabled();
+        if(cheatCodes!=null)cheatCodes.setEnabled(cheatsAvailable);
+        if(gameSharkButton!=null)gameSharkButton.setEnabled(cheatsAvailable);
     }
 
     public MenuBar() {
@@ -49,11 +53,11 @@ public class MenuBar extends JMenuBar {
 
     private JMenu createHelpMenu() {
         JMenu help = new JMenu("Help");
-        JMenuItem about = new JMenuItem("About KernelN64...");
+        JMenuItem about = new JMenuItem("About KernelN64 3.0...");
         about.addActionListener(e -> JOptionPane.showMessageDialog(Main.hMainWindow,
-                "KernelN64\nJava Nintendo 64 emulator\nDevelopment preview\n\n"
+                "KernelN64 3.0\nJava Nintendo 64 emulator\nDevelopment preview\n\n"
                 + "Third-party credits and licenses are included in\nTHIRD-PARTY-NOTICES.md and the licenses folder.",
-                "About KernelN64", JOptionPane.INFORMATION_MESSAGE));
+                "About KernelN64 3.0", JOptionPane.INFORMATION_MESSAGE));
         help.add(about);
         return help;
     }
@@ -85,7 +89,7 @@ public class MenuBar extends JMenuBar {
         openRom.addActionListener(e -> {
             JFileChooser chooser = new JFileChooser(Main.lastRomDir);
             chooser.setDialogTitle("Open ROM");
-            chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Nintendo 64 ROMs (*.z64, *.n64, *.v64)", "z64", "n64", "v64"));
+            chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Nintendo 64 ROMs (*.z64, *.n64, *.v64, *.bin)", "z64", "n64", "v64", "bin"));
             if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) openRom(chooser.getSelectedFile());
         });
 
@@ -154,11 +158,11 @@ public class MenuBar extends JMenuBar {
 
     private JMenu createEmulationMenu() {
         JMenu emulation = new JMenu("Emulation");
-        JMenuItem pause = new JMenuItem("Pause emulation");
+        JMenuItem pause = new JMenuItem("Pause Emulation");
         pauseEmulation = pause;
         pause.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0));
         pause.addActionListener(e -> EmulationControl.togglePause());
-        JMenuItem end = new JMenuItem("End emulation");
+        JMenuItem end = new JMenuItem("End Emulation");
         endEmulation = end;
         end.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_E, ActionEvent.CTRL_MASK));
         end.addActionListener(e -> {
@@ -186,16 +190,19 @@ public class MenuBar extends JMenuBar {
         configuration.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, ActionEvent.CTRL_MASK));
         configuration.addActionListener(e -> SettingsDialog.show("General"));
         settings.add(configuration);
-        JCheckBoxMenuItem inactive = new JCheckBoxMenuItem("Pause when window is inactive", CoreOptions.pauseWhenInactive);
+        JMenuItem wipe=new JMenuItem("Wipe All Savestates...");
+        wipe.addActionListener(e->StateDeletionActions.choose(this,true,false,()->{if(stateSlots!=null)stateSlots.refresh();}));
+        settings.add(wipe);
+        JCheckBoxMenuItem inactive = new JCheckBoxMenuItem("Pause When Window Is Inactive", CoreOptions.pauseWhenInactive);
         inactive.addActionListener(e -> {
             CoreOptions.pauseWhenInactive = inactive.isSelected();
             EmulationControl.applyFocusPolicy(); Main.saveConfig();
         });
         settings.add(inactive);
-        JMenu cores = new JMenu("CPU core style");
+        JMenu cores = new JMenu("CPU Core Style");
         ButtonGroup coreGroup = new ButtonGroup();
         JRadioButtonMenuItem interpreter = new JRadioButtonMenuItem("Interpreter", !Main.CacheInstructions);
-        JRadioButtonMenuItem cached = new JRadioButtonMenuItem("Cached interpreter", Main.CacheInstructions);
+        JRadioButtonMenuItem cached = new JRadioButtonMenuItem("Cached Interpreter", Main.CacheInstructions);
         for (JRadioButtonMenuItem core : new JRadioButtonMenuItem[]{interpreter, cached}) {
             coreGroup.add(core); cores.add(core);
             core.addActionListener(e -> { Main.CacheInstructions = cached.isSelected(); Main.saveConfig(); });
@@ -232,6 +239,10 @@ public class MenuBar extends JMenuBar {
 
     private JMenu createDebugMenu() {
         JMenu debug = new JMenu("Debug");
+        JMenuItem inspector=new JMenuItem("Display List Inspector...");
+        inspector.addActionListener(e->kerneln64.debugger.DisplayListInspector.show());debug.add(inspector);
+        JMenuItem profiler=new JMenuItem("Performance Profiler...");
+        profiler.addActionListener(e->kerneln64.debugger.PerformanceProfiler.show());debug.add(profiler);
         String[] debuggerPages = {"Commands", "Memory", "Breakpoints", "CPU Registers", "FPU Registers", "Trace"};
         for (String page : debuggerPages) {
             JMenuItem item = new JMenuItem(page + "...");
@@ -271,10 +282,14 @@ public class MenuBar extends JMenuBar {
 
     private JMenu createToolsMenu() {
         JMenu tools = new JMenu("Tools");
-        JMenuItem lua = new JMenuItem("Lua scripting...");
+        JMenuItem exporter = new JMenuItem("3D Exporter...");
+        exporter.addActionListener(e -> SceneExporterDialog.showExporter());
+        tools.add(exporter);
+        JMenuItem lua = new JMenuItem("Lua Scripting...");
         lua.addActionListener(e -> kerneln64.scripting.LuaConsoleDialog.showConsole());
         tools.add(lua);
         JMenuItem cheats = new JMenuItem("GameShark Codes...");
+        cheatCodes=cheats;
         cheats.addActionListener(e -> editCheats());
         tools.add(cheats);
         JMenuItem memory = new JMenuItem("Memory Search...");
@@ -287,6 +302,7 @@ public class MenuBar extends JMenuBar {
         compatibility.addActionListener(e -> new CompatibilityDialog().setVisible(true));
         tools.add(compatibility);
         JMenuItem button = new JMenuItem("GameShark Button");
+        gameSharkButton=button;
         button.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F9, 0));
         button.addActionListener(e -> Main.cheats.pressButton());
         tools.add(button);

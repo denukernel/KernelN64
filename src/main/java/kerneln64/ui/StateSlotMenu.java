@@ -26,8 +26,8 @@ final class StateSlotMenu {
         if(!ready){save.setText("Save State");load.setText("Load State");return;}
         try {
             StateSlots slots=StateSlots.current();ButtonGroup group=new ButtonGroup();
-            save.setText("Save State — "+slots.label(slots.selected()));
-            load.setText("Load State — "+slots.label(slots.selected()));
+            save.setText("Save State - "+slots.label(slots.selected()));
+            load.setText("Load State - "+slots.label(slots.selected()));
             for(int i=1;i<=StateSlots.COUNT;i++)add(slots,group,i);
             menu.addSeparator();add(slots,group,0);menu.addSeparator();
             JMenuItem rename=new JMenuItem("Rename Selected Slot...");
@@ -41,6 +41,10 @@ final class StateSlotMenu {
                 catch(Exception error){HostMessages.error("State Slot",error);}
             });
             menu.add(rename);
+            JMenuItem delete=new JMenuItem("Delete Selected Savestate...");delete.setEnabled(Files.isRegularFile(slots.path(slots.selected())));
+            delete.addActionListener(e->StateDeletionActions.choose(parent,false,true,this::refresh));menu.add(delete);
+            JMenuItem clear=new JMenuItem("Clear Savestates for Current ROM...");
+            clear.addActionListener(e->StateDeletionActions.choose(parent,false,false,this::refresh));menu.add(clear);
         }catch(Exception error){
             save.setEnabled(false);load.setEnabled(false);
             JMenuItem failed=new JMenuItem("Cannot read slot settings: "+error.getMessage());failed.setEnabled(false);menu.add(failed);
@@ -49,6 +53,7 @@ final class StateSlotMenu {
     private void add(StateSlots slots,ButtonGroup group,int index) {
         Path path=slots.path(index);boolean exists=Files.isRegularFile(path);
         JRadioButtonMenuItem item=new JRadioButtonMenuItem(slots.label(index)+(exists?" [Saved]":" [Empty]"),slots.selected()==index);
+        kerneln64.state.StatePreview.decorate(item,path);
         item.setToolTipText(path+(index>=1 && index<=9?" | Select with "+index+" while playing":""));group.add(item);menu.add(item);
         item.addActionListener(e->{
             try {if(sameRom(slots)){slots.select(index);refresh();}}

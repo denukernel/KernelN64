@@ -21,7 +21,7 @@
 
 package gln64j.rdp.textures;
 
-import com.sun.opengl.util.BufferUtil;
+import kerneln64.hardware.TextureUploadBuffer;
 import java.nio.ByteBuffer;
 import javax.media.opengl.GL;
 
@@ -100,6 +100,12 @@ public class CachedTexture {
 	}
 
 	public void load(boolean IA16, int textureBitDepth, ByteBuffer tmem, GL gl) {
+        load(IA16, textureBitDepth, tmem, (internal, width, height, type, pixels) ->
+            gl.glTexImage2D(GL.GL_TEXTURE_2D, 0, internal,
+                width, height, 0, GL.GL_RGBA, type, pixels));
+    }
+
+    public void load(boolean IA16, int textureBitDepth, ByteBuffer tmem, kerneln64.export.CpuTexture.Upload upload) {
 		int glInternalFormat;
 		int glType;
 		ImageFormat.GetTexelFunc GetTexel;
@@ -140,7 +146,7 @@ public class CachedTexture {
 			}
 		}
 
-		ByteBuffer dest = BufferUtil.newByteBuffer(textureBytes);
+		ByteBuffer dest = TextureUploadBuffer.acquire(textureBytes, java.nio.ByteOrder.nativeOrder());
 		int newline = line;
 		int mirrorSBit;
 		int maskSMask;
@@ -210,11 +216,18 @@ public class CachedTexture {
 			}
 		}
 
-		gl.glTexImage2D(GL.GL_TEXTURE_2D, 0, glInternalFormat, realWidth, realHeight, 0, GL.GL_RGBA, glType, dest);
+        upload.accept(glInternalFormat, realWidth, realHeight, glType, dest);
 	}
 
 	public void loadBackground(boolean IA16, int textureBitDepth, ByteBuffer rdram, GL gl, int imgwidth, int imgheight,
 			int imgsize, int address) {
+        loadBackground(IA16, textureBitDepth, rdram,
+            (internal, width, height, type, pixels) -> gl.glTexImage2D(GL.GL_TEXTURE_2D, 0, internal, width, height, 0, GL.GL_RGBA, type, pixels),
+            imgwidth, imgheight, imgsize, address);
+    }
+
+    public void loadBackground(boolean IA16, int textureBitDepth, ByteBuffer rdram,
+            kerneln64.export.CpuTexture.Upload upload, int imgwidth, int imgheight, int imgsize, int address) {
 		int glInternalFormat;
 		int glType;
 		ImageFormat.GetTexelFunc GetTexel;
@@ -261,7 +274,7 @@ public class CachedTexture {
 
 		System.arraycopy(rdram.array(), address, swapped.array(), 0, numBytes);
 
-		ByteBuffer dest = ByteBuffer.allocateDirect(textureBytes);
+		ByteBuffer dest = TextureUploadBuffer.acquire(textureBytes, java.nio.ByteOrder.BIG_ENDIAN);
 		ByteBuffer src;
 
 		int clampSClamp = width - 1;
@@ -285,7 +298,7 @@ public class CachedTexture {
 			}
 		}
 
-		gl.glTexImage2D(GL.GL_TEXTURE_2D, 0, glInternalFormat, realWidth, realHeight, 0, GL.GL_RGBA, glType, dest);
+        upload.accept(glInternalFormat, realWidth, realHeight, glType, dest);
 	}
 
 	public void activate(float uls, float ult, int shifts, int shiftt, float scaleX, float scaleY) {

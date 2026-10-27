@@ -16,7 +16,7 @@ public final class IdleScreen {
     private boolean failed;
     private IdleScreen(){
         view.setBackground(Color.BLACK);view.setPreferredSize(new Dimension(640,480));
-        JLabel hint=new JLabel("open a rom to begin",SwingConstants.CENTER);hint.setForeground(new Color(155,166,184));hint.setBorder(BorderFactory.createEmptyBorder(8,8,16,8));view.add(hint,BorderLayout.SOUTH);
+        JLabel hint=new JLabel("Open a ROM to begin",SwingConstants.CENTER);hint.setForeground(new Color(155,166,184));hint.setBorder(BorderFactory.createEmptyBorder(8,8,16,8));view.add(hint,BorderLayout.SOUTH);
         try{
             kernel64gl.engine.opengl.NativeLibraries.install();
             logo=new RainbowLogo();GLCapabilities capabilities=new GLCapabilities();capabilities.setDepthBits(24);capabilities.setDoubleBuffered(true);
@@ -38,7 +38,7 @@ public final class IdleScreen {
         if(failed)return;failed=true;if(timer!=null)timer.stop();
         System.err.println("idle opengl logo unavailable: "+error.getMessage());
         if(canvas!=null){view.remove(canvas);canvas=null;}
-        JLabel label=new JLabel("KernelN64",SwingConstants.CENTER);label.setFont(new Font(Font.SANS_SERIF,Font.BOLD,42));label.setForeground(new Color(0,190,245));view.add(label,BorderLayout.CENTER);view.revalidate();view.repaint();
+        JLabel label=new JLabel(kerneln64.AppInfo.NAME,SwingConstants.CENTER);label.setFont(new Font(Font.SANS_SERIF,Font.BOLD,42));label.setForeground(new Color(0,190,245));view.add(label,BorderLayout.CENTER);view.revalidate();view.repaint();
     }
     private static void edt(Runnable action){
         if(SwingUtilities.isEventDispatchThread()){action.run();return;}

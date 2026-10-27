@@ -47,6 +47,9 @@ public final class LivePlugins {
         return completion;
     }
     private static void replace(int type,String name)throws Exception {
+        kerneln64.debugger.DisplayListInspector.cancel();
+        kerneln64.export.SceneExport.cancel("Plugin changed");
+        kerneln64.debugger.PerformanceProfiler.reset();
         String old=type==0?Main.video.gfxPlugin.getClass().getName():type==1?Main.audio.audioPlugin.getClass().getName():Main.pif.controllerPlugin.getClass().getName();
         Map<String,byte[]> graphics=null;long mux=0;
         float[] environment=null,primitive=null;int minimum=0;

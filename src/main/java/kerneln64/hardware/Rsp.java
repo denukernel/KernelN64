@@ -167,6 +167,7 @@ public class Rsp {
                         regDPC[Registers.DPC_STATUS_REG] &= ~2;
                         millisInDlist += (System.currentTimeMillis() - time);
                         EmulationStatus.graphicsNanos += System.nanoTime() - profileStart;
+                        kerneln64.debugger.PerformanceProfiler.add(0,System.nanoTime()-profileStart);
                         return;
                     }
                 }
@@ -191,15 +192,18 @@ public class Rsp {
                         }
                         millisInAlist += (System.currentTimeMillis() - time);
                         EmulationStatus.audioNanos += System.nanoTime() - profileStart;
+                        kerneln64.debugger.PerformanceProfiler.add(1,System.nanoTime()-profileStart);
                         return;
                     }
                 }
                 if (DLIST && ALIST) {
+                    long otherStart=System.nanoTime();
                     regSP[SP_STATUS_REG] |= 0x0203;
                     if ((regSP[SP_STATUS_REG] & SP_STATUS_INTR_BREAK) != 0 ) {
                         regMI[Registers.MI_INTR_REG] |= R4300i_SP_INTR;
                         checkInterrupts.run();
                     }
+                    kerneln64.debugger.PerformanceProfiler.add(2,System.nanoTime()-otherStart);
                     return;
                 }
                 return;

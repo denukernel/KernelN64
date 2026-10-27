@@ -40,9 +40,10 @@ public final class Sm64DecompCodes {
         return Map.copyOf(result);
     }
     public final String hash;
+    private final String romHash;
     public final Path elfPath;
     private Sm64DecompCodes(Path path,ByteBuffer rom)throws IOException {
-        elfPath=path;hash=SaveStates.romHash(rom);Sm64Elf elf=new Sm64Elf(path,rom);
+        elfPath=path;romHash=SaveStates.romHash(rom);Sm64Elf elf=new Sm64Elf(path,rom);
         if((rom.get(0x3E)&255)!='E')throw new IOException("Decomp cheat mapping currently supports US SM64 builds");
         data(elf,"gMarioStates",0x33B170,0xC8);
         data(elf,"gSaveBuffer",0x207700,0x200);
@@ -66,6 +67,11 @@ public final class Sm64DecompCodes {
             for(int off=0;off<bytes.length;off+=2)guards.put(function.stock+off,words.getShort(off)&65535);
         }
         if(regions.stream().noneMatch(r->r.stock==0x33B170))throw new IOException("ELF lacks the compatible SM64 MarioState layout");
+        // BSS addresses are absent from the ROM bytes. Two linked layouts can
+        // therefore share a ROM hash while requiring different cheat addresses.
+        StringBuilder layout=new StringBuilder();
+        for(Region region:regions)layout.append(region.stock).append(':').append(region.target).append(':').append(region.size).append(';');
+        hash=romHash+":"+SaveStates.romHash(ByteBuffer.wrap(layout.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
     public static Sm64DecompCodes find(File romFile,ByteBuffer rom)throws IOException {
         String name=romFile.getName();int dot=name.lastIndexOf('.');
@@ -139,6 +145,15 @@ public final class Sm64DecompCodes {
         for(var entry:entries) {
             if(entry.addressing.equals(hash))continue;
             var stock=canonical.get(entry.name);
+            // Old generated presets used only the ROM hash. Recognize their
+            // unchanged values and per-symbol offsets before regenerating them.
+            // Never apply an address delta to a custom program or an ELF-tagged
+            // entry from another layout.
+            if(entry.addressing.equals(romHash) && stock!=null
+                    && entry.notes.contains("Relocated to this ROM's matching ELF; addresses shown are native to this build.")
+                    && relocatedPreset(stock.codes,entry.codes))try {
+                entry.codes=port(stock.codes);entry.addressing=hash;continue;
+            }catch(IllegalArgumentException unsupported){unavailable.add(entry);continue;}
             if(entry.addressing.isEmpty() && stock!=null && normalized(entry.codes).equals(normalized(stock.codes)))try {
                 entry.codes=port(entry.codes);entry.addressing=hash;
                 entry.notes+="\nRelocated to this ROM's matching ELF; addresses shown are native to this build.";continue;
@@ -147,6 +162,28 @@ public final class Sm64DecompCodes {
             entry.notes+="\nDisabled on first use with this build. Review native addresses, or paste US codes into the editor for automatic conversion before enabling.";
         }
         entries.removeAll(unavailable);
+    }
+    private boolean relocatedPreset(String stock,String nativeCode) {
+        List<String> original=normalized(stock).lines().filter(s->!s.isBlank()).toList();
+        List<String> saved=normalized(nativeCode).lines().filter(s->!s.isBlank()).toList();
+        if(original.size()!=saved.size())return false;
+        Map<Region,Integer> bases=new HashMap<>();
+        for(int i=0;i<original.size();i++) {
+            String a=original.get(i).strip(),b=saved.get(i).strip();
+            if(!a.matches("(?i)[0-9a-f]{8}\\s+[0-9a-f]{4}") || !b.matches("(?i)[0-9a-f]{8}\\s+[0-9a-f]{4}"))return false;
+            String[] x=a.split("\\s+"),y=b.split("\\s+");
+            int command=(int)Long.parseLong(x[0],16),nativeCommand=(int)Long.parseLong(y[0],16);
+            if(command>>>24!=nativeCommand>>>24 || !x[1].equalsIgnoreCase(y[1]))return false;
+            if(command>>>24==0x50){if(command!=nativeCommand)return false;continue;}
+            int address=command&0xFFFFFF,width=((command>>>24)&1)+1;
+            Region region=regions.stream().filter(r->address>=r.stock && address-r.stock<=r.size-width).findFirst().orElse(null);
+            if(region==null)return false;
+            int base=(nativeCommand&0xFFFFFF)-(address-region.stock);
+            if(base<0x1000 || base>0x800000-region.size)return false;
+            Integer previous=bases.putIfAbsent(region,base);
+            if(previous!=null && previous!=base)return false;
+        }
+        return true;
     }
     private static String normalized(String code){return code.replace("\r\n","\n").strip();}
     static String fingerprint(byte[] bytes) {

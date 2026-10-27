@@ -279,6 +279,7 @@ public class Main {
 	}
 
 	public static void main(String[] args) {
+		kerneln64.bridge.LiveEditing.start();
 		ApplicationStartup.main(args);
 	}
 

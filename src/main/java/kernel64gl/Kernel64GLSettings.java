@@ -14,7 +14,7 @@ public final class Kernel64GLSettings {
         public Advanced {
             if(cacheMiB<16||cacheMiB>256||textureDepth<0||textureDepth>2||debugView<0||debugView>4
                     ||commandLimit<4096||commandLimit>1048576||messageLimit<1||messageLimit>256||batchTriangles<16||batchTriangles>512)
-                throw new IllegalArgumentException("advanced renderer option outside supported range");
+                throw new IllegalArgumentException("Advanced renderer option outside supported range");
         }
     }
     public static Advanced advancedDefaults(){return new Advanced(32,1,false,true,true,true,true,0,262144,false,true,64,512);}
@@ -25,7 +25,7 @@ public final class Kernel64GLSettings {
         public Options(int width,int height,boolean lockWindow,boolean alwaysOnTop,boolean fog,boolean bilinear,boolean wireframe,boolean vsync){this(width,height,lockWindow,alwaysOnTop,fog,bilinear,wireframe,vsync,advancedDefaults());}
         public Options {
             if(width<320 || width>3840 || height<240 || height>2160)
-                throw new IllegalArgumentException("resolution must be between 320 x 240 and 3840 x 2160");
+                throw new IllegalArgumentException("Resolution must be between 320 x 240 and 3840 x 2160");
             java.util.Objects.requireNonNull(advanced);
         }
         public void applyRenderer() {

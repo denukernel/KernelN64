@@ -16,8 +16,12 @@ public final class SingleInstance {
     private static ServerSocket server;
     private static String token;
     private static boolean ready;
+    private static boolean initialRomScheduled;
     private static final java.util.ArrayDeque<LaunchArguments> pending=new java.util.ArrayDeque<>();
-    private static final ExecutorService launches=Executors.newSingleThreadExecutor(action->{Thread t=new Thread(action,"KernelN64 launch requests");t.setDaemon(true);return t;});
+    // A slow ROM read may outlive main before the deferred window has a native
+    // peer. Keep the JVM alive while a request runs, then retire idle workers
+    // so this executor does not keep a closed application running.
+    private static final ExecutorService launches=new ThreadPoolExecutor(0,1,1,TimeUnit.SECONDS,new LinkedBlockingQueue<>(),action->{Thread t=new Thread(action,"KernelN64 launch requests");t.setDaemon(false);return t;});
     private SingleInstance(){}
     private static Path endpoint(){
         String user=System.getProperty("user.name","")+"|"+System.getProperty("user.home","");
@@ -54,7 +58,7 @@ public final class SingleInstance {
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();try(DataOutputStream out=new DataOutputStream(bytes)){out.writeInt(listener.getLocalPort());out.writeUTF(token);}
             // Reuse the endpoint across restarts, avoiding stale addresses in simultaneous launches.
             if(previousToken==null||previousPort!=listener.getLocalPort()){
-                candidate.truncate(1);candidate.position(1);ByteBuffer data=ByteBuffer.wrap(bytes.toByteArray());while(data.hasRemaining())candidate.write(data);candidate.force(true);
+                candidate.truncate(1);candidate.position(1);ByteBuffer data=ByteBuffer.wrap(bytes.toByteArray());while(data.hasRemaining())candidate.write(data);
             }
             if(launch.rom()!=null)pending.add(launch);
             Runtime.getRuntime().addShutdownHook(new Thread(SingleInstance::close,"KernelN64 instance cleanup"));
@@ -96,14 +100,20 @@ public final class SingleInstance {
     private static synchronized boolean enqueue(LaunchArguments launch){
         if(pending.size()>=16)return false;pending.add(launch);if(ready)drain();return true;
     }
-    public static synchronized void ready(){ready=true;drain();}
+    static synchronized void prepareInitialRom(){initialRomScheduled=true;drain();}
+    public static synchronized void ready(){
+        // A direct ROM launch does not need an idle OpenGL context first.
+        if(!initialRomScheduled&&pending.stream().noneMatch(launch->launch.rom()!=null))IdleScreen.show();
+        ready=true;drain();
+    }
     private static void drain(){
         while(!pending.isEmpty()){
             LaunchArguments launch=pending.remove();
             MainWindowVisibility.restore();
             if(launch.rom()!=null)launches.execute(()->{
                 try{Main.loadRom(launch.rom());if(launch.state()!=null)Main.cpu.submitCommand(()->{try{kerneln64.state.SaveStates.load(launch.state().toPath());}catch(IOException e){throw new UncheckedIOException(e);}}).get();}
-                catch(Exception error){HostMessages.error("open rom",error);}
+                catch(Exception error){ApplicationStartup.awaitWindow();MainWindowVisibility.restore();HostMessages.error("Open ROM",error);}
+                finally{ApplicationStartup.awaitWindow();ApplicationStartup.completeWindow();}
             });
         }
     }

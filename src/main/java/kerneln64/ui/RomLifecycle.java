@@ -85,6 +85,9 @@ public final class RomLifecycle {
 	}
 
     private static void stopCpu() throws IOException {
+        kerneln64.debugger.DisplayListInspector.cancel();
+        kerneln64.export.SceneExport.cancel("Emulation stopped or restarted");
+        kerneln64.debugger.PerformanceProfiler.reset();
         if (cpu == null) return;
         Rewind.held = false;
         cpu.running = false;
@@ -105,7 +108,7 @@ public final class RomLifecycle {
         CloseCpu();
         Rewind.clear();
         if (cpu != null) cpu.pauseState.clear();
-        cheats.clear();
+        cheats.setFirmware(false);
         currentRomFile = null;
         currentRomHash = null;
         decompCheats = null;
@@ -130,13 +133,14 @@ public final class RomLifecycle {
 		// 2. Load the actual ROM data
 		Rom rom = new Rom(romFile);
 		if (rom.data == null) {
+            ApplicationStartup.awaitWindow();
 			javax.swing.JOptionPane.showMessageDialog(hMainWindow,
 					"Failed to load ROM data.\nThe file may be corrupted or in an unsupported format.", "Load Error",
 					javax.swing.JOptionPane.ERROR_MESSAGE);
 			return;
 		}
 
-        IdleScreen.hide();
+        if (hMainWindow != null) IdleScreen.hide();
         // A restart is a cold boot. ByteBuffer.clear() only resets its cursor;
         // it does not erase guest memory or reset CPU/device state.
         try { initializeHardware(GameSharkCartridge.isFirmware(rom.data)?8:0); }
@@ -174,6 +178,9 @@ public final class RomLifecycle {
 		// 5. Initialize ROM and Plugins
 		initialize(pif, rom, mem, cpu);
 
+
+        // External startup can prepare the guest while Swing builds its window.
+        ApplicationStartup.awaitWindow();
 		video.setupPlugin(hMainWindow, config);
 		audio.setupPlugin(hMainWindow, config);
 		pif.setupPlugin(hMainWindow, config);
@@ -185,16 +192,16 @@ public final class RomLifecycle {
             if (hMainWindow != null) hMainWindow.setTitle(EmulationStatus.windowTitle(romFile));
         });
         currentRomHash = SaveStates.romHash(rom.data);
-        MainWindowVisibility.restore();
         CompatibilityDatabase.recordRom(romFile, currentRomHash);
-        cheats.clear();
+        cheats.setFirmware(GameSharkCartridge.isFirmware(rom.data));
+        CheatDialog.closeForRomChange();
         decompCheats=null;decompCheatsRejected=false;
         cheatProfile=Sm64Compatibility.detect(rom.data);
         if(cheatProfile.family())try {
             decompCheats=Sm64DecompCodes.find(romFile,rom.data);
             if(decompCheats!=null)cheatProfile=new Sm64Compatibility.Profile(true,true,"SM64 decomp / matched ELF");
         }catch(IOException error){decompCheatsRejected=true;cheatProfile=new Sm64Compatibility.Profile(true,false,error.getMessage());System.err.println("SM64 cheats: "+error.getMessage());}
-        try {
+        if(cheats.isEnabled())try {
             sm64UsCheats=!decompCheatsRejected && Boolean.parseBoolean(config.getProperty("cheats.sm64."+currentRomHash,Boolean.toString(cheatProfile.usLayout())));
             cheats.setSm64Compatibility(sm64UsCheats);cheats.setSm64Build(decompCheats);
             var entries=CheatRepository.load(cheatFile().toPath(),sm64UsCheats);
@@ -210,10 +217,13 @@ public final class RomLifecycle {
 		if (pif.controllerPlugin != null)
 			pif.controllerPlugin.romOpen();
 
+        MainWindowVisibility.restore();
+
 		cpuStartTime = System.currentTimeMillis();
 		cheats.apply(mem.RDRAM, cpu, true);
         EmulationControl.started();
         cpu.startEmulation();
+        LaunchTiming.started();
         EmulationControl.refreshTitle();
         recentRoms.add(romFile);
         saveConfig();

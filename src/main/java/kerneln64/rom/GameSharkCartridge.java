@@ -23,7 +23,13 @@ public final class GameSharkCartridge {
             && rom.getInt(0x100C)==0x3C028040;
         boolean v3=rom.getInt(0x1080)==0x3C08B0C0 && rom.getInt(0x1084)==0x35081000
             && rom.getInt(0x1088)==0x3C098004;
-        boolean supported=rom.getInt(0)==0x80371240 && datel && (v2||v3);
+        // GameBooster uses the same flash window, but a distinct relocation stub.
+        boolean booster=header.equals("(C) MUSHROOM &      KING")
+            && rom.getInt(8)==0x80280000
+            && rom.getInt(0x1000)==0x3C03B0C0 && rom.getInt(0x1004)==0x34631000
+            && rom.getInt(0x1008)==0x3C028020 && rom.getInt(0x100C)==0x34420400
+            && rom.getInt(0x1010)==0x3C080003 && rom.getInt(0x1014)==0x3508F000;
+        boolean supported=rom.getInt(0)==0x80371240 && (datel && (v2||v3) || booster);
         cached=new Profile(rom,supported);return supported;
     }
     public static int romOffset(ByteBuffer rom,int address) {
@@ -58,7 +64,8 @@ public final class GameSharkCartridge {
         int block=address&0xFFF00000,offset=address&0xFFFFF;
         return (block==0x10400000 || block==0x11400000 || block==0x1E400000)
                 && (offset==0x400 || offset==0x600 || offset==0x800)
-                || address==0x1E5FFFFC || address==0x12600400; // Absent alternate hardware probe.
+                || address==0x1E5FFFFC || address==0x12600400 // Absent alternate hardware probe.
+                || address==0x11600400 && rom.getInt(8)==0x80280000; // GameBooster slot probe.
     }
     public static boolean boot(Rom rom,Memory memory,Cpu cpu) {
         if(rom==null || !isFirmware(rom.data))return false;

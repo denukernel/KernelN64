@@ -12,7 +12,7 @@ import javax.swing.table.DefaultTableModel;
 
 public final class MemorySearchDialog extends JDialog {
     private final JComboBox<String> width = new JComboBox<>(new String[] {"8-bit", "16-bit", "32-bit"});
-    private final JComboBox<String> comparison = new JComboBox<>(new String[] {"Equals value", "Not equal to value", "Less than value", "Greater than value", "Changed", "Unchanged", "Increased", "Decreased"});
+    private final JComboBox<String> comparison = new JComboBox<>(new String[] {"Equals Value", "Not Equal to Value", "Less Than Value", "Greater Than Value", "Changed", "Unchanged", "Increased", "Decreased"});
     private final JTextField value = new JTextField("0", 12);
     private final JLabel status = new JLabel("Start a search to capture RDRAM. Values are unsigned; use decimal or 0xHEX.");
     private final DefaultTableModel model = new DefaultTableModel(new String[] {"Address", "Decimal", "Hex"}, 0) {
