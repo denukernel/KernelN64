@@ -42,11 +42,10 @@ public final class RomBoot {
 	    
 	    // Now it is safe to read the header
 	    int country = rom.data.get(0x3E);
-	    int cicChip = pif.getCicChipID(rom.data);
+	    int cicChip = pif.getBootCicChipID(rom.data);
 	    
-	    if (cicChip < 0) {
-			System.err.printf("Unknown Cic Chip: %d", cicChip);
-			cicChip = 2;
+	    if (pif.getCicChipID(rom.data) < 0) {
+			System.out.println("Unrecognized CIC boot block; using CIC 6102 compatibility fallback.");
 		}
 
 		if (usePif) {

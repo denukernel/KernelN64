@@ -55,6 +55,10 @@ import static kerneln64.Main.*;
 /** ROM opening, hardware setup, and orderly emulation shutdown. Main owns the lifecycle lock. */
 public final class RomLifecycle {
     private RomLifecycle() {}
+    private static byte[] restartImage;
+    private static File restartFile;
+    private static long restartSize, restartModified;
+    private static String restartHash;
 
 	public static void CloseCpu()  {
 		if (eeprom != null)
@@ -110,6 +114,7 @@ public final class RomLifecycle {
         if (cpu != null) cpu.pauseState.clear();
         cheats.setFirmware(false);
         currentRomFile = null;
+        restartImage = null; restartFile = null; restartHash = null;
         currentRomHash = null;
         decompCheats = null;
         decompCheatsRejected = sm64UsCheats = false;
@@ -121,17 +126,27 @@ public final class RomLifecycle {
     }
 
 	public static void loadRom(File romFile) throws IOException, TlbException {
+        loadRom(romFile, false);
+    }
+    public static void restartRom(File romFile) throws IOException, TlbException {
+        loadRom(romFile, true);
+    }
+    private static void loadRom(File romFile, boolean restart) throws IOException, TlbException {
 		if (romFile == null || !romFile.exists()) {
             throw new IOException("ROM file not found: " + romFile);
 		}
 
 		// Let queued graphics/EDT work finish before replacing shared plugin state.
+        long loadStarted = LaunchTiming.begin();
 		stopCpu();
 		CloseCpu(); // Properly shut down plugins and save chips
         Rewind.clear(); Rewind.held = false; CrashDiagnostics.reset();
+        LaunchTiming.phase(loadStarted, "previous ROM closed");
 
 		// 2. Load the actual ROM data
-		Rom rom = new Rom(romFile);
+        boolean cached = restart && restartImage != null && romFile.equals(restartFile)
+                && romFile.length() == restartSize && romFile.lastModified() == restartModified;
+		Rom rom = cached ? new Rom(restartImage) : new Rom(romFile);
 		if (rom.data == null) {
             ApplicationStartup.awaitWindow();
 			javax.swing.JOptionPane.showMessageDialog(hMainWindow,
@@ -139,6 +154,14 @@ public final class RomLifecycle {
 					javax.swing.JOptionPane.ERROR_MESSAGE);
 			return;
 		}
+        if (!cached) {
+            restartImage = rom.data.array().clone();
+            restartFile = romFile;
+            restartSize = romFile.length();
+            restartModified = romFile.lastModified();
+            restartHash = null;
+        }
+        LaunchTiming.phase(loadStarted, "ROM decoded");
 
         if (hMainWindow != null) IdleScreen.hide();
         // A restart is a cold boot. ByteBuffer.clear() only resets its cursor;
@@ -147,7 +170,6 @@ public final class RomLifecycle {
         catch (MemoryException error) { throw new IOException("Cannot initialize emulation hardware", error); }
 
 		lastRomDir = romFile.getAbsoluteFile().getParent();
-		saveConfig();
 
 		new File(AUTO_SAVE_DIR).mkdirs();
         String romName = romFile.getName().substring(0, romFile.getName().lastIndexOf('.'));
@@ -191,8 +213,8 @@ public final class RomLifecycle {
         javax.swing.SwingUtilities.invokeLater(() -> {
             if (hMainWindow != null) hMainWindow.setTitle(EmulationStatus.windowTitle(romFile));
         });
-        currentRomHash = SaveStates.romHash(rom.data);
-        CompatibilityDatabase.recordRom(romFile, currentRomHash);
+        currentRomHash = cached && restartHash != null ? restartHash : SaveStates.romHash(rom.data);
+        restartHash = currentRomHash;
         cheats.setFirmware(GameSharkCartridge.isFirmware(rom.data));
         CheatDialog.closeForRomChange();
         decompCheats=null;decompCheatsRejected=false;
@@ -204,13 +226,13 @@ public final class RomLifecycle {
         if(cheats.isEnabled())try {
             sm64UsCheats=!decompCheatsRejected && Boolean.parseBoolean(config.getProperty("cheats.sm64."+currentRomHash,Boolean.toString(cheatProfile.usLayout())));
             cheats.setSm64Compatibility(sm64UsCheats);cheats.setSm64Build(decompCheats);
-            var entries=CheatRepository.load(cheatFile().toPath(),sm64UsCheats);
-            cheats.setCodes(CheatRepository.serialize(entries));
+            cheats.setCodes(CheatRepository.bootCodes(cheatFile().toPath(),sm64UsCheats));
         }
         catch (IOException | IllegalArgumentException error) {
             javax.swing.JOptionPane.showMessageDialog(hMainWindow,
                     "Cheats were disabled: " + error.getMessage(), "GameShark", javax.swing.JOptionPane.ERROR_MESSAGE);
         }
+        LaunchTiming.phase(loadStarted, "hardware and cheats initialized");
 
 		if (video.gfxPlugin != null)
 			video.gfxPlugin.romOpen();
@@ -222,9 +244,10 @@ public final class RomLifecycle {
 		cpuStartTime = System.currentTimeMillis();
 		cheats.apply(mem.RDRAM, cpu, true);
         EmulationControl.started();
+        LaunchTiming.started(loadStarted);
         cpu.startEmulation();
-        LaunchTiming.started();
         EmulationControl.refreshTitle();
+        CompatibilityDatabase.recordRom(romFile, currentRomHash);
         recentRoms.add(romFile);
         saveConfig();
 		System.out.println("Started ROM: " + romFile.getName());

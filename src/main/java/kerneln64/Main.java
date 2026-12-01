@@ -263,7 +263,7 @@ public class Main {
 
     public static synchronized void restartEmulation() throws IOException, TlbException {
         if (currentRomFile == null) throw new IOException("Open a ROM first.");
-        loadRom(currentRomFile);
+        RomLifecycle.restartRom(currentRomFile);
     }
 
     public static synchronized void endEmulation() throws IOException {

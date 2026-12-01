@@ -48,8 +48,28 @@ public final class LuaScripts {
     public static boolean running(){return !active.isEmpty();}
     public static Future<?> run(String source,String name){return run(new Script(UUID.randomUUID().toString(),name==null?"editor.lua":name,source));}
     public static Future<?> run(Script script){
+        return runSelected(script, List.of());
+    }
+    static Future<?> runSelected(Script script, List<String> order){
         Cpu cpu=requireCpu();long epoch=stopEpoch.get();
-        return cpu.submitCommand(()->{if(Main.cpu==cpu&&cpu.running&&epoch==stopEpoch.get())start(cpu,script,epoch);});
+        List<String> positions = List.copyOf(order);
+        return cpu.submitCommand(()->{
+            if(Main.cpu==cpu&&cpu.running&&epoch==stopEpoch.get())start(cpu,script,epoch,positions);
+        });
+    }
+    static Future<?> stopSelected(String id) {
+        Cpu cpu = requireCpu();
+        synchronized (LuaScripts.class) {
+            for (Session session : active) {
+                if (session.cpu == cpu && session.id.equals(id)) session.stopRequested = true;
+            }
+            wake();
+        }
+        return cpu.submitCommand(() -> {
+            for (Session session : active) {
+                if (session.cpu == cpu && session.id.equals(id)) finish(session, "stopped");
+            }
+        });
     }
     /** Validate the complete group before stopping anything; start in saved order. */
     public static Future<?> runGroup(List<Script> scripts){
@@ -57,7 +77,7 @@ public final class LuaScripts {
         return cpu.submitCommand(()->{
             if(Main.cpu!=cpu||!cpu.running||epoch!=stopEpoch.get())return;
             for(Session s:reversedActive())finish(s,"stopped");
-            for(Script script:group){if(epoch!=stopEpoch.get())break;start(cpu,script,epoch);}
+            for(Script script:group){if(epoch!=stopEpoch.get())break;start(cpu,script,epoch,List.of());}
         });
     }
     static List<Script> validateGroup(List<Script> scripts){
@@ -67,15 +87,43 @@ public final class LuaScripts {
         if(size>4L*MAX_SOURCE)throw new IllegalArgumentException("group is too large (maximum 1m source characters)");
         return group;
     }
+    static Future<?> movieFile(String id, java.nio.file.Path file, boolean save) {
+        Cpu cpu = requireCpu();
+        return cpu.submitCommand(() -> {
+            Session session = active.stream().filter(item -> item.id.equals(id) && item.cpu == cpu && !item.stopRequested)
+                .findFirst().orElseThrow(() -> new IllegalStateException("Run the selected script first"));
+            try {
+                if (save) session.movies.exportFile(file);
+                else session.movies.importFile(file);
+                log(session, save ? "Replay exported" : "Replay imported");
+            } catch (java.io.IOException error) {
+                throw new java.io.UncheckedIOException(error);
+            }
+        });
+    }
+
     private static Cpu requireCpu(){Cpu cpu=Main.cpu;if(cpu==null||!cpu.running||Main.currentRomHash==null)throw new IllegalStateException("open a rom first");return cpu;}
-    private static void start(Cpu cpu,Script script,long epoch){
-        for(Session existing:active)if(existing.id.equals(script.id()))finish(existing,"restarted");
+    private static void start(Cpu cpu,Script script,long epoch,List<String> order){
+        int previous = active.size();
+        for (int index = 0; index < active.size(); index++) {
+            Session existing = active.get(index);
+            if (existing.id.equals(script.id())) {
+                previous = index;
+                finish(existing, "restarted");
+                break;
+            }
+        }
         if(active.size()>=MAX_SCRIPTS)throw new IllegalStateException("at most 32 scripts may run together");
         Session session=new Session(cpu,script);
         synchronized(LuaScripts.class){
             if(epoch!=stopEpoch.get())return;
             history.remove(session.id);history.put(session.id,session);
-            List<Session> next=new ArrayList<>(active);next.add(session);active=List.copyOf(next);
+            List<Session> next=new ArrayList<>(active);next.add(previous,session);
+            if (!order.isEmpty()) next.sort(Comparator.comparingInt(item -> {
+                int index = order.indexOf(item.id);
+                return index < 0 ? Integer.MAX_VALUE : index;
+            }));
+            active=List.copyOf(next);
             while(history.size()>64){String oldest=history.entrySet().stream().filter(e->!active.contains(e.getValue())).map(Map.Entry::getKey).findFirst().orElse(null);if(oldest==null)break;history.remove(oldest);}
         }
         session.execute(()->session.globals.load(script.source(),session.name).call());
@@ -83,10 +131,20 @@ public final class LuaScripts {
     }
     /** Visible immediately to instruction hooks, including a VM currently inside Lua. */
     public static synchronized void requestStop(){stopEpoch.incrementAndGet();for(Session s:active)s.stopRequested=true;pending=true;}
+    static void wake() { pending = true; }
+    static synchronized List<LuaWatches.Reading> watches(String id) {
+        Session session = history.get(id);
+        return session == null ? List.of() : session.watches.readings;
+    }
+    static List<LuaOverlay.Drawing> overlayDrawings() {
+        return active.stream().filter(session -> !session.stopRequested)
+                .flatMap(session -> session.overlay.drawings.stream()).toList();
+    }
     public static void service(Cpu cpu){
         int currentFrame=Main.video.currentFrame;
         if(!pending&&currentFrame==observedFrame)return;
         pending=false;observedFrame=currentFrame;
+        LuaMovies.service(currentFrame);
         long version=restoreVersion;
         for(Session session:reversedActive())if(session.cpu==cpu&&session.stopRequested)finish(session,"stopped");
         for(Session session:active){
@@ -99,11 +157,30 @@ public final class LuaScripts {
             if(restoreVersion!=version)break;
             if(!active.contains(session)||session.stateRestored||cpu.isPaused())continue;
             int frame=Main.video.currentFrame;
-            if(frame!=session.lastFrame){session.lastFrame=frame;if(!session.onFrame.isnil())session.execute(()->session.onFrame.call(LuaValue.valueOf(frame)));}
+            if(frame!=session.lastFrame){
+                session.lastFrame=frame;
+                session.execute(() -> {
+                    session.watches.sample(session, frame);
+                    if (!session.stateRestored && !session.stopRequested && !session.onFrame.isnil()) {
+                        session.onFrame.call(LuaValue.valueOf(frame));
+                    }
+                });
+            }
             if(restoreVersion!=version)break;
         }
     }
-    public static void stateRestored(){LuaPatches.stateRestored();restoreVersion++;pending=true;for(Session s:active){s.stateRestored=true;Arrays.fill(s.inputs,null);}}
+    public static void stateRestored(){
+        LuaPatches.stateRestored();
+        LuaMovies.stateRestored();
+        restoreVersion++;
+        pending=true;
+        for(Session s:active){
+            s.stateRestored=true;
+            Arrays.fill(s.inputs,null);
+            s.watches.reset();
+            s.overlay.reset();
+        }
+    }
     public static void stopped(Cpu cpu){stopEpoch.incrementAndGet();for(Session s:reversedActive())if(s.cpu==cpu)finish(s,"rom ended");}
     public static void applyInput(int controller,Buttons keys){
         if(controller<0||controller>=4)return;
@@ -112,6 +189,10 @@ public final class LuaScripts {
             Input input=s.inputs[controller];
             if(input!=null){keys.value=(keys.value&~input.mask)|input.value;if(input.x!=null)keys.setXAxis(input.x.byteValue());if(input.y!=null)keys.setYAxis(input.y.byteValue());}
         }
+    }
+    public static void controllerPoll(int controller, Buttons keys) {
+        applyInput(controller, keys);
+        LuaMovies.poll(controller, keys);
     }
     private static List<Session> reversedActive(){List<Session> result=new ArrayList<>(active);Collections.reverse(result);return result;}
     record Input(int mask,int value,Integer x,Integer y) {}
@@ -124,13 +205,26 @@ public final class LuaScripts {
         Arrays.fill(session.inputs,null);session.stopRequested=false;session.prints=session.ioCalls=0;session.finishing=true;
         try{if(!session.onStop.isnil()){session.budget.begin();session.onStop.call();session.budget.verify();}}
         catch(RuntimeException|ScriptAbort|StackOverflowError failure){error(session,"onstop: "+failure.getMessage());}
-        finally{try{LuaPatches.release(session);}finally{session.finishing=false;}}
+        finally{
+            try{LuaPatches.release(session);}
+            finally{
+                session.movies.discard();
+                session.checkpoints.clear();
+                session.watches.clear();
+                session.overlay.reset();
+                session.finishing=false;
+            }
+        }
         log(session,why);
     }
     private static final class ScriptAbort extends Error{ScriptAbort(String message){super(message);}}
     static final class Session {
         final Cpu cpu;final Memory memory;final String id,name,source;final Globals globals=new Globals();
         final Budget budget=new Budget(this);final Input[] inputs=new Input[4];
+        final LuaWatches watches = new LuaWatches();
+        final LuaOverlay overlay = new LuaOverlay();
+        final LuaCheckpoints checkpoints = new LuaCheckpoints();
+        final LuaMovies movies = new LuaMovies(this);
         final ArrayDeque<String> lines=new ArrayDeque<>(),errors=new ArrayDeque<>();
         LuaValue onFrame=LuaValue.NIL,onLoad=LuaValue.NIL,onStop=LuaValue.NIL;
         volatile boolean stopRequested;
@@ -144,8 +238,8 @@ public final class LuaScripts {
             LuaApi.install(this);
         }
         void execute(Runnable action){
-            budget.begin();prints=ioCalls=0;
-            try{action.run();budget.verify();if(stopRequested)finish(this,"stopped");}
+            budget.begin();prints=ioCalls=0;overlay.begin();
+            try{action.run();budget.verify();if(stopRequested)finish(this,"stopped");else overlay.publish();}
             catch(ScriptAbort failure){if(!stopRequested)error(this,failure.getMessage());finish(this,stopRequested?"stopped":"execution limit reached");}
             catch(RuntimeException|StackOverflowError failure){error(this,"script error: "+failure.getMessage());finish(this,"script error");}
         }
@@ -156,7 +250,7 @@ public final class LuaScripts {
         void begin(){remaining=100000;deadline=System.nanoTime()+150_000_000L;}
         void verify(){if(remaining<0||System.nanoTime()>deadline)throw new ScriptAbort("lua callback exceeded its execution budget");}
         void hostIo(Runnable action){
-            if(++session.ioCalls>2)throw new LuaError("at most two save-slot operations per callback");
+            if(++session.ioCalls>2)throw new LuaError("at most two state operations per callback");
             long before=System.nanoTime();try{action.run();}finally{deadline+=System.nanoTime()-before;}
         }
         @Override public void onInstruction(int pc,Varargs values,int top){

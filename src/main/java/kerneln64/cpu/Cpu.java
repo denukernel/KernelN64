@@ -37,7 +37,6 @@ import kerneln64.Main;
 
 import kerneln64.memory.Memory.MemoryException;
 import kerneln64.cpu.Cop0.TlbException;
-import static kerneln64.Main.ShowTLBMisses;
 
 
 /** CPU state, instruction dispatch, interrupts, and execution lifecycle.
@@ -340,12 +339,32 @@ public class Cpu {
     /** Host pause reasons stay outside guest savestates. */
     public final PauseState pauseState = new PauseState();
     public static final class PauseState {
-        private volatile boolean manual, inactive;
+        private volatile boolean manual, inactive, stepping;
+        private int stepFrom;
+        public volatile int completedSteps;
+        public boolean canStep() { return manual && !inactive && !stepping; }
+        public void step(int frame) {
+            if (!canStep()) return;
+            stepFrom = frame;
+            stepping = true;
+        }
+        public boolean serviceStep(int frame, boolean debuggerPaused) {
+            if (!stepping) return false;
+            if (inactive || debuggerPaused) {
+                stepping = false;
+                return false;
+            }
+            if (frame == stepFrom) return false;
+            stepping = false;
+            completedSteps++;
+            return true;
+        }
+        public void cancelStep() { stepping = false; }
         public boolean manual() { return manual; }
-        public boolean blocked() { return manual || inactive; }
-        public void manual(boolean value) { manual = value; }
+        public boolean blocked() { return (manual && !stepping) || inactive; }
+        public void manual(boolean value) { manual = value; if (!value) cancelStep(); }
         public void inactive(boolean value) { inactive = value; }
-        public void clear() { manual = inactive = false; }
+        public void clear() { manual = inactive = stepping = false; completedSteps = 0; }
     }
     public boolean isPaused() { return pauseState.blocked() || debugger.paused; }
     
@@ -358,6 +377,8 @@ public class Cpu {
         HI = 0x0;
     }
     
+    public boolean usesCachedInterpreter() { return cacheInstructions; }
+
     public void cacheInstructions(boolean cache) {
         cacheInstructions = cache;
         if (cacheInstructions) {
@@ -494,10 +515,10 @@ public class Cpu {
     
     // Helper to be called from Runnables when TlbException occurs
     void handleTlbException(int address, boolean store) {
-         if (inDelaySlot)
-            jumpToLocation = cop0.doTlbMiss(true, address, pc) + 4;
+        if (inDelaySlot)
+            jumpToLocation = cop0.doTlbMiss(true, address, pc, store) + 4;
         else
-            jumpTo(cop0.doTlbMiss(false, address, pc));
+            jumpTo(cop0.doTlbMiss(false, address, pc, store));
     }
 
     void tlbReadException(int address) {
@@ -514,6 +535,8 @@ public class Cpu {
             if (kerneln64.scripting.LuaScripts.running()) kerneln64.scripting.LuaScripts.service(this);
             if (CoreOptions.pauseOnKernelFault || CoreOptions.pauseOnAudioHandshake || KernelThreadMonitor.active != null || KernelThreadDialog.monitorOpen)
                 KernelThreadMonitor.service(this);
+            if (pauseState.serviceStep(Main.video.currentFrame, debugger.paused))
+                kerneln64.ui.EmulationControl.refreshTitle();
             if (pauseState.blocked() || !debugger.beforeInstruction()) {
                 if (!displayedPause) { kerneln64.ui.PausedFrame.show(this); displayedPause = true; }
                 java.util.concurrent.locks.LockSupport.parkNanos(2_000_000); continue;

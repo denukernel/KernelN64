@@ -244,6 +244,7 @@ public final class SaveStates {
                 Main.video.resetTimer();
                 if (Main.audio.audioPlugin instanceof aziaudio.AziAudioPlugin) aziaudio.AziAudioPlugin.stateAudio().flushOutput();
                 GraphicsState.restored();
+                Main.cpu.pauseState.cancelStep();
                 kerneln64.scripting.LuaScripts.stateRestored();
                 Main.rsp.lastValidAudioTaskTime = System.currentTimeMillis();
             } catch (ReflectiveOperationException e) { throw new IOException("Cannot restore emulator state", e); }

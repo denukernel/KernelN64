@@ -30,6 +30,25 @@ public final class EmulationControl {
             refreshTitle();
         });
     }
+    static boolean canStep() {
+        Cpu cpu = Main.cpu;
+        return cpu != null && cpu.running && !cpu.debugger.paused && cpu.pauseState.canStep();
+    }
+    static void stepVideoInterrupt() {
+        Cpu cpu = Main.cpu;
+        if (!canStep() || cpu != Main.cpu) return;
+        cpu.submitCommand(() -> {
+            if (Main.cpu != cpu || !cpu.running || cpu.debugger.paused) return;
+            cpu.pauseState.step(Main.video.currentFrame);
+            Main.video.resetTimer();
+        });
+    }
+    private static String pauseLabel() {
+        Cpu cpu = Main.cpu;
+        if (cpu == null || !cpu.isPaused()) return "";
+        int steps = cpu.pauseState.completedSteps;
+        return steps == 0 ? " [paused]" : " [paused, VI steps: " + steps + "]";
+    }
     public static CompletableFuture<Void> end() {
         Cpu expected = Main.cpu;
         return CompletableFuture.runAsync(() -> {
@@ -74,7 +93,7 @@ public final class EmulationControl {
         SwingUtilities.invokeLater(() -> {
             if (Main.hMainWindow != null) {
                 Main.hMainWindow.setTitle(Main.currentRomFile == null ? kerneln64.AppInfo.NAME
-                    : EmulationStatus.windowTitle(Main.currentRomFile) + (paused() ? " [paused]" : ""));
+                    : EmulationStatus.windowTitle(Main.currentRomFile) + pauseLabel());
                 if (Main.hMainWindow.getJMenuBar() instanceof MenuBar menu) menu.refreshEmulationControls();
             }
         });

@@ -552,28 +552,36 @@ public class Cop0 {
 
 	// called by Cpu
 	public int doTlbMiss(boolean delaySlot, int badVaddr, int pc) {
-		CP0[CAUSE_REGISTER] = EXC_RMISS;
+		return doTlbMiss(delaySlot, badVaddr, pc, false);
+	}
+
+	int doTlbMiss(boolean delaySlot, int badVaddr, int pc, boolean store) {
+		if (Main.ShowTLBMisses) {
+			// Debug redirects stderr printf to a modal dialog.
+			System.err.println(String.format("TLB %s miss at virtual address 0x%08X (PC 0x%08X)",
+					store ? "store" : "load", badVaddr, pc));
+		}
+
+		CP0[CAUSE_REGISTER] = (CP0[CAUSE_REGISTER] & ~CAUSE_EXC_CODE) | (store ? EXC_WMISS : EXC_RMISS);
 		CP0[BAD_VADDR_REGISTER] = badVaddr;
-		CP0[CONTEXT_REGISTER] &= 0xFF80000F;
-		CP0[CONTEXT_REGISTER] |= (badVaddr >>> 9) & 0x007FFFF0;
-		CP0[ENTRYHI_REGISTER] = badVaddr & 0xFFFFE000;
+		CP0[CONTEXT_REGISTER] = (CP0[CONTEXT_REGISTER] & 0xFF80000F) | ((badVaddr >>> 9) & 0x007FFFF0);
+		CP0[ENTRYHI_REGISTER] = (badVaddr & 0xFFFFE000) | (CP0[ENTRYHI_REGISTER] & 0xFF);
+
+		int vector = (CP0[STATUS_REGISTER] & STATUS_BEV) != 0 ? 0xBFC00200 : 0x80000000;
 		if ((CP0[STATUS_REGISTER] & STATUS_EXL) == 0) {
+			CP0[CAUSE_REGISTER] &= ~CAUSE_BD;
 			if (delaySlot) {
 				CP0[CAUSE_REGISTER] |= CAUSE_BD;
-				CP0[EPC_REGISTER] = pc - 4;
-			} else {
-				CP0[EPC_REGISTER] = pc;
 			}
+			CP0[EPC_REGISTER] = delaySlot ? pc - 4 : pc;
 			CP0[STATUS_REGISTER] |= STATUS_EXL;
-			if (addressDefined(badVaddr))
-				return delaySlot ? 0x80000180 - 4 : 0x80000180;
-			else
-				return delaySlot ? 0x80000000 - 4 : 0x80000000;
+			if (addressDefined(badVaddr)) {
+				vector += 0x180;
+			}
 		} else {
-			System.err.printf("EXL Set\nAddress (%X) Defined: %s\n", badVaddr,
-					addressDefined(badVaddr) ? "TRUE" : "FALSE");
-			return delaySlot ? 0x80000180 - 4 : 0x80000180;
+			vector += 0x180;
 		}
+		return delaySlot ? vector - 4 : vector;
 	}
 
 	// called by Cpu

@@ -146,6 +146,14 @@ final class OpenGlRenderState {
                 cache.activateDummy(1);
             }
             
+            if (Combiners.maxTextureUnits >= 3 && combiners.usesT0 && combiners.usesT1 && cache.hasThirdMip()) {
+                int sampleType = Gdp.RDP_GETOM_SAMPLE_TYPE(Rsp.gdp.otherMode);
+                cache.updateThirdMip(Gdp.RDP_GETOM_TLUT_TYPE(Rsp.gdp.otherMode) == Gbi.G_TT_IA16,
+                    scaleX, scaleY, sampleType == Gbi.G_TF_BILERP || sampleType == Gbi.G_TF_AVERAGE);
+                gl.glActiveTexture(GL.GL_TEXTURE1);
+            } else {
+                cache.current[2] = null;
+            }
             combiners.endTextureUpdate(gl);
         }
 

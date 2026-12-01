@@ -66,6 +66,11 @@ public class Rom {
         this(new File(name));
     }
 
+    /** Create a writable ROM image from an already decoded, pristine copy. */
+    public Rom(byte[] decoded) {
+        data = ByteBuffer.wrap(decoded.clone()).order(ByteOrder.BIG_ENDIAN);
+    }
+
     private boolean isValidRomImage(ByteBuffer test) {
         if (test.getInt(0) == 0x40123780) { if (DEBUG_ROM) System.out.printf("ROM format: 0x40123780\n"); return true; }
         if (test.getInt(0) == 0x12408037) { if (DEBUG_ROM) System.out.printf("ROM format: 0x12408037\n"); return true; }
@@ -119,12 +124,9 @@ public class Rom {
             }
         } else {
             System.out.println("Opening UNcompressed ROM.");
-            try {
-                RandomAccessFile hFile;
-                hFile = new RandomAccessFile(fileName, "r");
-                hFile.read(test.array(), 0, 4);
+            try (RandomAccessFile hFile = new RandomAccessFile(fileName, "r")) {
+                hFile.readFully(test.array());
                 if (!isValidRomImage(test)) {
-                    hFile.close();
                     System.err.printf("Not a valid rom image: %X\n", test.getInt(0));
                     return null;
                 }
@@ -133,48 +135,27 @@ public class Rom {
                 tmpData = ByteBuffer.allocate(romSize);
                 tmpData.order(ByteOrder.LITTLE_ENDIAN);
                 
-                hFile.read(tmpData.array());
+                hFile.readFully(tmpData.array());
                 
-                hFile.close();
             } catch (Exception ex) {
                 ex.printStackTrace();
                 return null;
             }
         }
         
-        byte[] data = tmpData.array();
+        if (tmpData == null || (romSize & 3) != 0) return null;
+        // Cartridge memory expects the original big-endian byte layout.
         switch (tmpData.getInt(0)) {
             case 0x12408037:
-                for (int count=0 ; count<romSize; count+=4) {
-                    data[count] ^= data[count+2];
-                    data[count + 2] ^= data[count];
-                    data[count] ^= data[count+2];
-                    data[count + 1] ^= data[count + 3];
-                    data[count + 3] ^= data[count + 1];
-                    data[count + 1] ^= data[count + 3];
+                for (int offset = 0; offset < romSize; offset += Integer.BYTES) {
+                    int word = tmpData.getInt(offset);
+                    tmpData.putInt(offset, ((word & 0x00ff00ff) << 8) | ((word >>> 8) & 0x00ff00ff));
                 }
                 break;
-            case 0x40123780:
-                for (int count=0 ; count<romSize; count+=4) {
-                    data[count] ^= data[count+3];
-                    data[count + 3] ^= data[count];
-                    data[count] ^= data[count+3];
-                    data[count + 1] ^= data[count + 2];
-                    data[count + 2] ^= data[count + 1];
-                    data[count + 1] ^= data[count + 2];
-                }
+            case 0x80371240:
+                for (int offset = 0; offset < romSize; offset += Integer.BYTES)
+                    tmpData.putInt(offset, Integer.reverseBytes(tmpData.getInt(offset)));
                 break;
-            case 0x80371240: break;
-        }
-        
-        //TMP
-        for (int count=0 ; count<romSize; count+=4) {
-            data[count] ^= data[count+3];
-            data[count + 3] ^= data[count];
-            data[count] ^= data[count+3];
-            data[count + 1] ^= data[count + 2];
-            data[count + 2] ^= data[count + 1];
-            data[count + 1] ^= data[count + 2];
         }
         tmpData.order(ByteOrder.BIG_ENDIAN);
         

@@ -24,6 +24,14 @@ public final class TextureSnapshot {
             return new TextureSnapshot(memory,tiles,ia);
         }catch(ReflectiveOperationException|RuntimeException e){return null;}
     }
+    public BufferedImage rawPreview() {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+        for (int i = 0; i < memory.length; i++) {
+            int value = memory[i] & 255;
+            image.setRGB(i % 64, i / 64, value * 0x010101);
+        }
+        return image;
+    }
     public long bytes(){return memory.length+8*64+128;}
     public Tile tile(int index){return tiles[index];}
     public String description(int index){Tile t=tiles[index];String[] formats={"RGBA","YUV","CI","IA","I"};return "Tile "+index+": "+(t.format>=0&&t.format<5?formats[t.format]:"Unknown")+" "+(4<<t.size)+" bit, "+t.width+" x "+t.height+", palette "+t.palette;}

@@ -24,7 +24,6 @@ import kerneln64.Main;
 
 import kerneln64.memory.Memory.MemoryException;
 import kerneln64.cpu.Cop0.TlbException;
-import static kerneln64.Main.ShowTLBMisses;
 import static kerneln64.cpu.Cpu.*;
 
 /** Integer and floating-point loads/stores and atomic memory instructions. */
@@ -117,8 +116,7 @@ final class CpuMemoryInstructions {
         try {
             cpu.tmpDouble = cpu.mem.loadDoubleWord(cpu.cop0.translateVaddr(cpu.addr & ~7));
         } catch (TlbException e) {
-            e.printStackTrace();
-            System.err.printf("LDL TLB: %X\n", cpu.addr);
+            cpu.tlbReadException(cpu.addr);
             return;
         } catch (MemoryException e) {
             e.printStackTrace();
@@ -132,8 +130,7 @@ final class CpuMemoryInstructions {
         try {
             cpu.tmpDouble = cpu.mem.loadDoubleWord(cpu.cop0.translateVaddr(cpu.addr & ~7));
         } catch (TlbException e) {
-            e.printStackTrace();
-            System.err.printf("LDL TLB: %X\n", cpu.addr);
+            cpu.tlbReadException(cpu.addr);
             return;
         } catch (MemoryException e) {
             e.printStackTrace();
@@ -148,11 +145,8 @@ final class CpuMemoryInstructions {
         try {
             cpu.GPR[(cpu.inst>>RT)&0x1F] = cpu.mem.loadByte(cpu.cop0.translateVaddr(cpu.addr));
         } catch (TlbException e) {
-            if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LB TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
+            return;
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -165,11 +159,8 @@ final class CpuMemoryInstructions {
         try {
             cpu.GPR[(cpu.inst>>RT)&0x1F] = cpu.mem.loadHalfWord(cpu.cop0.translateVaddr(cpu.addr));
         } catch (TlbException e) {
-            if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LH TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
+            return;
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -181,8 +172,7 @@ final class CpuMemoryInstructions {
         try {
             cpu.tmpWord = cpu.mem.loadWord(cpu.cop0.translateVaddr(cpu.addr & ~3));
         } catch (TlbException e) {
-            e.printStackTrace();
-            System.err.printf("LWL TLB: %X\n", cpu.addr);
+            cpu.tlbReadException(cpu.addr);
             return;
         } catch (MemoryException e) {
             e.printStackTrace();
@@ -198,11 +188,8 @@ final class CpuMemoryInstructions {
         try {
             cpu.GPR[(cpu.inst>>RT)&0x1F] = cpu.mem.loadWord(cpu.cop0.translateVaddr(cpu.addr));
         } catch (TlbException e) {
-            if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LW TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
+            return;
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -214,11 +201,8 @@ final class CpuMemoryInstructions {
         try {
             cpu.GPR[(cpu.inst>>RT)&0x1F] = cpu.mem.loadByte(cpu.cop0.translateVaddr(cpu.addr))&0xFFL;
         } catch (TlbException e) {
-            if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LBU TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
+            return;
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -231,11 +215,8 @@ final class CpuMemoryInstructions {
         try {
             cpu.GPR[(cpu.inst>>RT)&0x1F] = cpu.mem.loadHalfWord(cpu.cop0.translateVaddr(cpu.addr))&0xFFFFL;
         } catch (TlbException e) {
-            if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LHU TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
+            return;
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -247,8 +228,7 @@ final class CpuMemoryInstructions {
         try {
             cpu.tmpWord = cpu.mem.loadWord(cpu.cop0.translateVaddr(cpu.addr & ~3));
         } catch (TlbException e) {
-            e.printStackTrace();
-            System.err.printf("LWR TLB: %X\n", cpu.addr);
+            cpu.tlbReadException(cpu.addr);
             return;
         } catch (MemoryException e) {
             e.printStackTrace();
@@ -264,11 +244,8 @@ final class CpuMemoryInstructions {
         try {
             cpu.GPR[(cpu.inst>>RT)&0x1F] = cpu.mem.loadWord(cpu.cop0.translateVaddr(cpu.addr))&0xFFFFFFFFL;
         } catch (TlbException e) {
-            if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LWU TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
+            return;
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -290,8 +267,7 @@ final class CpuMemoryInstructions {
                 cpu.mem.storeByte(cpu.cop0.translateVaddr(cpu.addr), (byte)cpu.GPR[(cpu.inst>>RT)&0x1F]);
             }
         } catch (TlbException e) {
-            e.printStackTrace();
-            System.err.printf("SB TLB: %X\n", cpu.addr);
+            cpu.handleTlbException(cpu.addr, true);
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -314,8 +290,7 @@ final class CpuMemoryInstructions {
                 cpu.mem.storeHalfWord(cpu.cop0.translateVaddr(cpu.addr), (short)cpu.GPR[(cpu.inst>>RT)&0x1F]);
             }
         } catch (TlbException e) {
-            e.printStackTrace();
-            System.err.printf("SH TLB: %X\n", cpu.addr);
+            cpu.handleTlbException(cpu.addr, true);
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -339,15 +314,13 @@ final class CpuMemoryInstructions {
                     cpu.mem.storeWord(cpu.cop0.translateVaddr(cpu.addr) & ~0x03, cpu.tmpWord);
                 }
             } catch (TlbException e) {
-                e.printStackTrace();
-                System.err.printf("SWL TLB: %X\n", cpu.addr);
+                cpu.handleTlbException(cpu.addr, true);
             } catch (MemoryException e) {
                 e.printStackTrace();
                 return;
             }
         } catch (TlbException e) {
-            e.printStackTrace();
-            System.err.printf("SWL TLB: %X\n", cpu.addr);
+            cpu.handleTlbException(cpu.addr, true);
             return;
         } catch (MemoryException e) {
             e.printStackTrace();
@@ -371,8 +344,7 @@ final class CpuMemoryInstructions {
                 cpu.mem.storeWord(cpu.cop0.translateVaddr(cpu.addr), (int)cpu.GPR[(cpu.inst>>RT)&0x1F]);
             }
         } catch (TlbException e) {
-            e.printStackTrace();
-            System.err.printf("SW TLB: %X\n", cpu.addr);
+            cpu.handleTlbException(cpu.addr, true);
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -485,22 +457,13 @@ final class CpuMemoryInstructions {
         cpu.addr = (int)cpu.GPR[(cpu.inst>>RS)&0x1F] + (short)cpu.inst;
         if ((cpu.addr & 3) != 0) { cpu.addressErrorException(cpu.addr, true); return; }
         try {
-            cpu.GPR[(cpu.inst>>RT)&0x1F] = cpu.mem.loadWord(cpu.cop0.translateVaddr(cpu.addr));
+            int physicalAddress = cpu.cop0.translateVaddr(cpu.addr);
+            cpu.GPR[(cpu.inst>>RT)&0x1F] = cpu.mem.loadWord(physicalAddress);
+            cpu.llAddr = physicalAddress;
+            cpu.llBit = 1;
         } catch (TlbException e) {
-            if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LW TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
         } catch (MemoryException e) {
-            e.printStackTrace();
-            return;
-        }
-        cpu.llBit = 1;
-        cpu.llAddr = cpu.addr;
-        try {
-            cpu.llAddr = cpu.cop0.translateVaddr(cpu.llAddr);
-        } catch (TlbException e) {
             e.printStackTrace();
         }
     }
@@ -512,11 +475,8 @@ final class CpuMemoryInstructions {
         try {
             cpu.cop1.lwC1((cpu.inst>>RT)&0x1F, cpu.mem.loadWord(cpu.cop0.translateVaddr(cpu.addr)));
         } catch (TlbException e) {
-             if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LWC1 TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
+            return;
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -541,6 +501,7 @@ final class CpuMemoryInstructions {
                 }
             } catch (TlbException e) {
                 cpu.handleTlbException(cpu.addr, true);
+                return;
             } catch (MemoryException e) {
                 e.printStackTrace();
                 return;
@@ -555,11 +516,8 @@ final class CpuMemoryInstructions {
         try {
             cpu.GPR[(cpu.inst>>RT)&0x1F] = cpu.mem.loadDoubleWord(cpu.cop0.translateVaddr(cpu.addr));
         } catch (TlbException e) {
-             if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LD TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
+            return;
         } catch (MemoryException e) {
             e.printStackTrace();
             return;
@@ -573,11 +531,8 @@ final class CpuMemoryInstructions {
         try {
             cpu.cop1.ldC1((cpu.inst>>RT)&0x1F, cpu.mem.loadDoubleWord(cpu.cop0.translateVaddr(cpu.addr)));
         } catch (TlbException e) {
-            if (ShowTLBMisses) {
-                e.printStackTrace();
-                System.err.printf("LDC1 TLB: %X\n", cpu.addr);
-            }
-            cpu.tlbReadException(cpu.addr); return;
+            cpu.tlbReadException(cpu.addr);
+            return;
         } catch (MemoryException e) {
             e.printStackTrace();
             return;

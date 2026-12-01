@@ -19,6 +19,7 @@ public final class Kernel64GLConfig extends JDialog {
         JCheckBox lock=new JCheckBox("Lock Window Size",current.lockWindow()),top=new JCheckBox("Always on Top",current.alwaysOnTop());
         JCheckBox fog=new JCheckBox("Enable Fog",current.fog()),filter=new JCheckBox("Bilinear Filtering",current.bilinear());
         JCheckBox wire=new JCheckBox("Wireframe",current.wireframe()),sync=new JCheckBox("VSync at Normal Speed",current.vsync());
+        JCheckBox feedback=new JCheckBox("Experimental Color Buffer Feedback",current.colorBufferFeedback());
         JSpinner cacheSize=spinner(a.cacheMiB(),16,256,16),batch=spinner(a.batchTriangles(),16,512,16);
         JComboBox<String> precision=new JComboBox<>(new String[]{"16-bit","Automatic","32-bit (experimental)"});precision.setSelectedIndex(a.textureDepth());
         JCheckBox force=new JCheckBox("Force Bilinear Over Guest Choice",a.forceBilinear()),cache=new JCheckBox("Reuse Cached Textures",a.cacheTextures());
@@ -29,6 +30,7 @@ public final class Kernel64GLConfig extends JDialog {
         JComboBox<String> view=new JComboBox<>(new String[]{"Normal","Vertex Colors","Texture 0","Fog Amount","Depth"});view.setSelectedIndex(a.debugView());
         JSpinner commands=spinner(a.commandLimit(),4096,1048576,4096),messages=spinner(a.messageLimit(),1,256,16);
         JCheckBox pause=new JCheckBox("Pause After Display-List Recovery",a.pauseOnInvalid()),logs=new JCheckBox("Graphics Diagnostic Messages",a.diagnostics());
+        debug.add(feedback);debug.add(new JLabel("Small RGBA16 offscreen targets"));
         debug.add(wire);debug.add(textures);debug.add(depth);debug.add(culling);row(debug,"Visualization:",view);row(debug,"Command Budget per Task:",commands);
         debug.add(pause);debug.add(logs);row(debug,"Maximum Messages per Task:",messages);
         debug.add(new JLabel("Lower budgets recover loops sooner"));debug.add(new JLabel("But may truncate valid complex scenes"));
@@ -48,10 +50,10 @@ public final class Kernel64GLConfig extends JDialog {
         JLabel hint=new JLabel("Save applies settings to the next rendered frame; resume if paused");hint.setBorder(BorderFactory.createEmptyBorder(8,16,8,16));
         JPanel center=new JPanel(new BorderLayout());center.add(tabs,BorderLayout.CENTER);center.add(hint,BorderLayout.SOUTH);
         JButton save=new JButton("Save"),cancel=new JButton("Cancel"),reset=new JButton("Defaults");
-        reset.addActionListener(e->{profile.setSelectedIndex(0);resolution.setSelectedIndex(0);width.setValue(640);height.setValue(480);lock.setSelected(false);top.setSelected(false);fog.setSelected(true);filter.setSelected(true);wire.setSelected(false);sync.setSelected(false);advanced.accept(Kernel64GLSettings.advancedDefaults());});
+        reset.addActionListener(e->{profile.setSelectedIndex(0);resolution.setSelectedIndex(0);width.setValue(640);height.setValue(480);lock.setSelected(false);top.setSelected(false);fog.setSelected(true);filter.setSelected(true);wire.setSelected(false);sync.setSelected(false);feedback.setSelected(false);advanced.accept(Kernel64GLSettings.advancedDefaults());});
         save.addActionListener(e->{try{
             var options=new Kernel64GLSettings.Advanced(number(cacheSize),precision.getSelectedIndex(),force.isSelected(),textures.isSelected(),depth.isSelected(),culling.isSelected(),cache.isSelected(),view.getSelectedIndex(),number(commands),pause.isSelected(),logs.isSelected(),number(messages),number(batch));
-            Kernel64GLSettings.save(new Kernel64GLSettings.Options(number(width),number(height),lock.isSelected(),top.isSelected(),fog.isSelected(),filter.isSelected(),wire.isSelected(),sync.isSelected(),options));dispose();
+            Kernel64GLSettings.save(new Kernel64GLSettings.Options(number(width),number(height),lock.isSelected(),top.isSelected(),fog.isSelected(),filter.isSelected(),wire.isSelected(),sync.isSelected(),options,feedback.isSelected()));dispose();
         }catch(Exception error){JOptionPane.showMessageDialog(this,"Could not save settings: "+error.getMessage(),"Kernel64GL Settings",JOptionPane.ERROR_MESSAGE);}});
         cancel.addActionListener(e->dispose());JPanel buttons=new JPanel(new FlowLayout(FlowLayout.RIGHT));buttons.add(reset);buttons.add(cancel);buttons.add(save);
         add(profiles,BorderLayout.NORTH);add(center,BorderLayout.CENTER);add(buttons,BorderLayout.SOUTH);getRootPane().setDefaultButton(save);

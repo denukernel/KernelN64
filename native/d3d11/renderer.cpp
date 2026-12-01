@@ -6,6 +6,8 @@
 #include <jni.h>
 #include <jawt.h>
 #include <jawt_md.h>
+#include <algorithm>
+#include <cmath>
 #include <vector>
 #include <map>
 #include <string>
@@ -125,6 +127,38 @@ static bool needsFeedback(const float* c) {
  for(int i=0;i<cycles;i++)if((int)c[40+i*4]==1 || (int)c[42+i*4]==1)return true;
  return false;
 }
+
+static D3D11_RECT trianglePixels(const Renderer& renderer, const float* vertices, const int* state) {
+ double left = renderer.width, top = renderer.height, right = 0, bottom = 0;
+ for (int i = 0; i < 3; ++i) {
+  const float* position = vertices + i * 13;
+  // With positive W, homogeneous clipping cannot extend the projected bounds.
+  if (!(position[3] > 0) || !std::isfinite(position[3])) {
+   return {0, 0, renderer.width, renderer.height};
+  }
+  const double x = state[13] + (1 + double(position[0]) / position[3]) * state[15] * 0.5;
+  const double y = double(renderer.height) - state[14] - (1 + double(position[1]) / position[3]) * state[16] * 0.5;
+  if (!std::isfinite(x) || !std::isfinite(y)) {
+   return {0, 0, renderer.width, renderer.height};
+  }
+  left = (std::min)(left, x);
+  right = (std::max)(right, x);
+  top = (std::min)(top, y);
+  bottom = (std::max)(bottom, y);
+ }
+ // Round outwards with a pixel of padding for rasterizer snapping and MSAA.
+ return {
+  LONG(std::clamp(std::floor(left) - 1, 0.0, double(renderer.width))),
+  LONG(std::clamp(std::floor(top) - 1, 0.0, double(renderer.height))),
+  LONG(std::clamp(std::ceil(right) + 1, 0.0, double(renderer.width))),
+  LONG(std::clamp(std::ceil(bottom) + 1, 0.0, double(renderer.height)))
+ };
+}
+
+static bool overlaps(const D3D11_RECT& a, const D3D11_RECT& b) {
+ return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
 static void draw(Renderer& r,const float* data,size_t count,int primitive,const int* s,const float* c) {
  size_t bytes=count*13*sizeof(float); if(!count)return;
  if(needsFeedback(c))r.copyFeedback();
@@ -157,6 +191,27 @@ static void draw(Renderer& r,const float* data,size_t count,int primitive,const 
  UINT stride=13*sizeof(float),offset=0;ID3D11Buffer* vb=r.vertices.Get();r.context->IASetVertexBuffers(0,1,&vb,&stride,&offset);r.context->IASetInputLayout(r.layout.Get());
  r.context->IASetPrimitiveTopology(primitive==1?D3D11_PRIMITIVE_TOPOLOGY_LINELIST:D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
  r.context->VSSetShader(r.vertexShader.Get(),nullptr,0);r.context->PSSetShader(r.pixelShader.Get(),nullptr,0);ID3D11Buffer* cb=r.constants.Get();r.context->PSSetConstantBuffers(0,1,&cb);r.context->Draw((UINT)count,0);
+}
+
+static void drawWithOrderedFeedback(Renderer& renderer, const float* vertices, size_t count,
+                                    int primitive, const int* state, const float* constants) {
+ // Disjoint triangles read independent pixels and can share a resolved snapshot.
+ // End a batch on overlap so that later triangles still see earlier writes.
+ D3D11_RECT batchBounds[64];
+ size_t batchStart = 0, batchSize = 0;
+ for (size_t i = 0; i + 2 < count; i += 3) {
+  const auto bounds = trianglePixels(renderer, vertices + i * 13, state);
+  if (batchSize == 64 || std::any_of(batchBounds, batchBounds + batchSize,
+                                    [&](const D3D11_RECT& earlier) { return overlaps(earlier, bounds); })) {
+   draw(renderer, vertices + batchStart * 13, batchSize * 3, primitive, state, constants);
+   batchStart = i;
+   batchSize = 0;
+  }
+  batchBounds[batchSize++] = bounds;
+ }
+ if (batchSize != 0) {
+  draw(renderer, vertices + batchStart * 13, batchSize * 3, primitive, state, constants);
+ }
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_d3d11_NativeD3D11_create(JNIEnv* env,jclass,jobject canvas,jint width,jint height,jboolean warpDevice) {
@@ -206,7 +261,7 @@ extern "C" JNIEXPORT void JNICALL Java_d3d11_NativeD3D11_draw(JNIEnv* env,jclass
  if(env->ExceptionCheck())return;
  size_t count=length/13;
  if(needsFeedback(constants) && primitive!=1 && ((int)constants[37]& (64|128))!=0) {
-  for(size_t i=0;i+2<count;i+=3)draw(r,vertices.data()+i*13,3,primitive,state,constants);
+  drawWithOrderedFeedback(r,vertices.data(),count,primitive,state,constants);
  }else draw(r,vertices.data(),count,primitive,state,constants);}catch(const std::exception& error){failure(env,error);}
 }
 extern "C" JNIEXPORT void JNICALL Java_d3d11_NativeD3D11_present(JNIEnv* env,jclass,jlong pointer,jboolean vsync){try{auto& r=renderer(pointer);r.resolve();r.presented=r.color;if(r.swap){ComPtr<ID3D11Texture2D> back;check(r.swap->GetBuffer(0,IID_PPV_ARGS(&back)),"Get swap buffer");r.context->CopyResource(back.Get(),r.color.Get());check(r.swap->Present(vsync?1:0,0),"Present");}else r.context->Flush();}catch(const std::exception& error){failure(env,error);}}

@@ -22,6 +22,11 @@ public final class KeyboardRouting {
                 || !gameSurface(source)
                 || (source!=Main.hMainWindow && SwingUtilities.getWindowAncestor(source)!=Main.hMainWindow)
                 || MenuSelectionManager.defaultManager().getSelectedPath().length!=0)return false;
+        if (event.getID() == KeyEvent.KEY_PRESSED && event.getKeyCode() == KeyEvent.VK_ESCAPE
+                && kerneln64.scripting.LuaMovies.abortPlayback()) {
+            event.consume();
+            return true;
+        }
         BasicKeyboardPlugin keyboard=Main.pif.controllerPlugin instanceof BasicKeyboardPlugin pad?pad:null;
         if(keyboard==null)return selectSlot(event);
         boolean mapped=keyboard.usesKey(event.getKeyCode(),event.getKeyLocation());
@@ -30,7 +35,7 @@ public final class KeyboardRouting {
         if(event.getID()==KeyEvent.KEY_RELEASED && !mapped)return false;
         // Speed controls remain available while a controller modifier (such as
         // the default Ctrl R trigger) is held. Explicit game bindings still win.
-        if(!mapped && (event.getKeyCode()==KeyEvent.VK_F4 || event.getKeyCode()==KeyEvent.VK_SHIFT))return false;
+        if(!mapped && (event.getKeyCode()==KeyEvent.VK_F3 || event.getKeyCode()==KeyEvent.VK_F4 || event.getKeyCode()==KeyEvent.VK_SHIFT))return false;
         boolean controllerModifier=keyboard.controllerModifierDown();
         if(!mapped && !controllerModifier)return selectSlot(event);
         if(mapped) {
@@ -40,7 +45,7 @@ public final class KeyboardRouting {
         event.consume();return true;
     }
     private static boolean gameSurface(Component source) {
-        if(source instanceof Canvas || source==Main.hMainWindow)return true;
+        if(source instanceof Canvas || source==Main.hMainWindow || PausedFrame.isGamePreview(source))return true;
         // Firmware framebuffer views can leave focus on their Swing container.
         // Keep editors, buttons, dialogs and menus under normal Swing routing.
         return !Main.cheats.isEnabled() && source instanceof JComponent

@@ -22,7 +22,6 @@
 package kernel64gl.engine.rdp.textures;
 
 import java.nio.ByteBuffer;
-import java.util.Random;
 import java.util.zip.CRC32;
 import java.util.zip.Checksum;
 import javax.media.opengl.GL;
@@ -170,11 +169,21 @@ public class TextureCache {
 	// used by OpenGlGdp.updateStates
 	public int changed;
 	// called by OpenGlGdp.drawTexturedRectangle
-	public gDPTile[] textureTile = new gDPTile[2];
-	public CachedTexture[] current = new CachedTexture[2];
+	public gDPTile[] textureTile = new gDPTile[3];
+	public CachedTexture[] current = new CachedTexture[3];
 
     /** Maximum mip tile offset supplied by gSPTexture. */
     public int textureLevel() { return texture.level; }
+
+    public boolean hasThirdMip() {
+        return texture.level == 2 && texture.tile <= 5
+            && textureMode == TEXTUREMODE_NORMAL && textureTile[2].line > 0;
+    }
+
+    public void updateThirdMip(boolean ia16, float scaleX, float scaleY, boolean linear) {
+        current[2] = null;
+        if (hasThirdMip()) update(ia16, 2, scaleX, scaleY, linear);
+    }
 
 	boolean ARB_multitexture; // TNT, GeForce, Rage 128, Radeon
 	int cachedBytes;
@@ -201,7 +210,7 @@ public class TextureCache {
         loadTile = tiles[stateLoadTileIndex];
         resetTextureTile();
         current[0] = null;
-        current[1] = null;
+        current[1] = current[2] = null;
         changed = -1;
     }
     /** Drop host uploads while preserving guest tiles, image descriptors and TMEM. */
@@ -211,7 +220,7 @@ public class TextureCache {
             if(texture!=dummy)stack.remove(texture);
             texture=next;
         }
-        current[0]=current[1]=null;
+        current[0]=current[1]=current[2]=null;
         cachedBytes=dummy==null?0:dummy.textureBytes;
         changed=-1;
     }
@@ -227,7 +236,6 @@ public class TextureCache {
 	private final byte[] tmp = new byte[4];
 	int hits;
 	int misses;
-	private int[] glNoiseNames = new int[32];
 	CachedTexture dummy;
 	BgImage bgImage = new BgImage();
 	Checksum crc32;
@@ -273,29 +281,9 @@ public class TextureCache {
 		ByteBuffer dummyTexture = ByteBuffer.allocateDirect(16 * 4);
 
 		current[0] = null;
-		current[1] = null;
+		current[1] = current[2] = null;
 		stack.init(gl);
 		cachedBytes = 0;
-
-		gl.glGenTextures(32, glNoiseNames, 0);
-
-		ByteBuffer noise = ByteBuffer.allocateDirect(64 * 64 * 4);
-		for (int i = 0; i < 32; i++) {
-			gl.glBindTexture(GL.GL_TEXTURE_2D, glNoiseNames[i]);
-
-			Random rand = new Random();
-
-			for (int y = 0; y < 64; y++) {
-				for (int x = 0; x < 64; x++) {
-					byte random = (byte) (rand.nextInt() & 0xFF);
-					noise.put(y * 64 * 4 + x * 4, random);
-					noise.put(y * 64 * 4 + x * 4 + 1, random);
-					noise.put(y * 64 * 4 + x * 4 + 2, random);
-					noise.put(y * 64 * 4 + x * 4 + 3, random);
-				}
-			}
-			gl.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA8, 64, 64, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, noise);
-		}
 
 		dummy = CachedTexture.getDummy();
 		prune();
@@ -354,6 +342,7 @@ public class TextureCache {
 		texture.tile = tile;
 		textureTile[0] = tiles[tile];
 		textureTile[1] = tiles[(tile < 7) ? (tile + 1) : tile];
+        textureTile[2] = tiles[Math.min(7, tile + 2)];
 	}
 
 	// called by Gdp.gDPSetTextureImage
@@ -383,6 +372,7 @@ public class TextureCache {
 	public void resetTextureTile() {
 		textureTile[0] = tiles[texture.tile];
 		textureTile[1] = tiles[texture.tile < 7 ? texture.tile + 1 : texture.tile];
+        textureTile[2] = tiles[Math.min(7, texture.tile + 2)];
 	}
 
 
@@ -470,7 +460,7 @@ public class TextureCache {
 	public void reset() {
 	    changed = 0;
 	    current[0] = null;
-	    current[1] = null;
+	    current[1] = current[2] = null;
 	    // Display-list state resets must retain host textures and their byte
 	    // accounting. Dropping the list here leaks every existing GL texture.
 	    textureMode = 0;

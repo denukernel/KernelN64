@@ -17,7 +17,7 @@ public final class PausedFrame {
     private static FrameView preview;
     private static final class FrameView extends JComponent {
         BufferedImage image;
-        FrameView(BufferedImage image) { this.image = image; }
+        FrameView(BufferedImage image) { this.image = image; setFocusable(true); }
         protected void paintComponent(Graphics graphics) {
             graphics.setColor(Color.BLACK);
             graphics.fillRect(0, 0, getWidth(), getHeight());
@@ -50,8 +50,11 @@ public final class PausedFrame {
             renderer.setVisible(false);
             content.add(preview, BorderLayout.CENTER);
             content.validate(); content.repaint();
+            if (Main.hMainWindow.isActive()) preview.requestFocusInWindow();
         });
     }
+
+    static boolean isGamePreview(Component component) { return component instanceof FrameView; }
 
     public static BufferedImage current() {
         Cpu cpu = owner;

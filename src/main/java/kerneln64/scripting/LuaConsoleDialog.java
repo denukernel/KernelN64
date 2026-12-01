@@ -9,6 +9,7 @@ import java.util.concurrent.*;
 import javax.swing.*;
 import javax.swing.event.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.table.AbstractTableModel;
 
 /** Modeless multi-script workspace. Runtime execution stays on the CPU thread. */
 public final class LuaConsoleDialog extends JDialog {
@@ -25,6 +26,7 @@ public final class LuaConsoleDialog extends JDialog {
     private final DefaultListModel<Document> documents=new DefaultListModel<>();
     private final JList<Document> list=new JList<>(documents);
     private final JTextArea editor=new JTextArea(18,70),output=new JTextArea(8,70),errors=new JTextArea(8,70);
+    private final WatchTableModel watches = new WatchTableModel();
     private final JLabel state=new JLabel("No script selected");
     private Map<String,LuaScripts.ScriptStatus> snapshots=Map.of();
     private Document selected;
@@ -57,8 +59,18 @@ public final class LuaConsoleDialog extends JDialog {
         button(runs,"Run All / Restart",this::runAll);button(runs,"Stop All",LuaScripts::requestStop);
         button(runs,"Open Group...",()->openGroup(false));button(runs,"Save Group...",this::saveGroup);button(runs,"Run Saved Group...",()->openGroup(true));
         button(runs,"Clear Selected Log",()->{if(selected!=null)LuaScripts.clearLog(selected.id);refresh();});
-        actions.add(files);actions.add(runs);add(actions,BorderLayout.NORTH);
+        JPanel selectedActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        button(selectedActions, "Run / Restart Selected", this::runSelected);
+        button(selectedActions, "Stop Selected", () -> {
+            if (selected != null) reportFailure(LuaScripts.stopSelected(selected.id));
+        });
+        button(selectedActions, "Import Replay...", () -> movieFile(false));
+        button(selectedActions, "Export Replay...", () -> movieFile(true));
+        actions.add(files);actions.add(runs);actions.add(selectedActions);add(actions,BorderLayout.NORTH);
         JTabbedPane logs=new JTabbedPane();logs.addTab("Output",new JScrollPane(output));logs.addTab("Errors",new JScrollPane(errors));
+        JTable watchTable = new JTable(watches);
+        watchTable.setFillsViewportHeight(true);
+        logs.addTab("Watches", new JScrollPane(watchTable));
         JSplitPane editSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,new JScrollPane(editor),logs);editSplit.setResizeWeight(.68);
         JScrollPane sidebar=new JScrollPane(list);sidebar.setPreferredSize(new Dimension(250,450));
         JSplitPane split=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,sidebar,editSplit);split.setResizeWeight(.23);
@@ -73,12 +85,20 @@ public final class LuaConsoleDialog extends JDialog {
     private void add(Document doc){if(documents.size()>=LuaScripts.MAX_SCRIPTS)throw new IllegalStateException("Use at most 32 scripts");documents.addElement(doc);list.setSelectedValue(doc,true);}
     private void remove(){
         if(selected==null)return;var snapshot=snapshots.get(selected.id);
-        if(snapshot!=null&&snapshot.status().equals("running"))throw new IllegalStateException("Stop all scripts before removing a running script");
+        if(snapshot!=null&&snapshot.status().equals("running"))throw new IllegalStateException("Stop the selected script before removing it");
         int index=list.getSelectedIndex();documents.remove(index);if(!documents.isEmpty())list.setSelectedIndex(Math.min(index,documents.size()-1));else select();
     }
     private List<LuaScripts.Script> scripts(){saveEdit();List<LuaScripts.Script> group=new ArrayList<>();for(int i=0;i<documents.size();i++)group.add(documents.get(i).script());return group;}
     private void runAll(){
-        Future<?> future=LuaScripts.runGroup(scripts());
+        reportFailure(LuaScripts.runGroup(scripts()));
+    }
+    private void runSelected() {
+        if (selected == null) return;
+        saveEdit();
+        List<String> order = Collections.list(documents.elements()).stream().map(doc -> doc.id).toList();
+        reportFailure(LuaScripts.runSelected(selected.script(), order));
+    }
+    private void reportFailure(Future<?> future) {
         CompletableFuture.runAsync(()->{try{future.get();}catch(Exception error){SwingUtilities.invokeLater(()->failure(error));}});
     }
     private void refresh(){
@@ -87,6 +107,30 @@ public final class LuaConsoleDialog extends JDialog {
         var snapshot=selected==null?null:LuaScripts.script(selected.id);
         state.setText(statusLabel(LuaScripts.snapshot().status())+" | "+(selected==null?"No script selected":selected.name+" - "+(snapshot==null?"Ready":statusLabel(snapshot.status()))));
         text(output,snapshot==null?"":snapshot.output());text(errors,snapshot==null?"":snapshot.errors());
+        watches.update(selected == null ? List.of() : LuaScripts.watches(selected.id));
+    }
+    private static final class WatchTableModel extends AbstractTableModel {
+        private static final List<String> COLUMNS = List.of("Label", "Current", "Previous");
+        private List<LuaWatches.Reading> rows = List.of();
+
+        void update(List<LuaWatches.Reading> next) {
+            if (rows.equals(next)) return;
+            rows = next;
+            fireTableDataChanged();
+        }
+
+        @Override public int getRowCount() { return rows.size(); }
+        @Override public int getColumnCount() { return COLUMNS.size(); }
+        @Override public String getColumnName(int column) { return COLUMNS.get(column); }
+        @Override public Object getValueAt(int row, int column) {
+            LuaWatches.Reading reading = rows.get(row);
+            return switch (column) {
+                case 0 -> reading.name();
+                case 1 -> reading.current();
+                case 2 -> reading.previous();
+                default -> throw new IndexOutOfBoundsException(column);
+            };
+        }
     }
     private static String statusLabel(String value){return value.isEmpty()?value:Character.toUpperCase(value.charAt(0))+value.substring(1);}
     private static void text(JTextArea area,String value){if(!area.getText().equals(value)){area.setText(value);area.setCaretPosition(area.getDocument().getLength());}}
@@ -95,6 +139,19 @@ public final class LuaConsoleDialog extends JDialog {
         if(Files.size(path)>1048576)throw new java.io.IOException("Script file is too large");String text=Files.readString(path);if(text.startsWith("\uFEFF"))text=text.substring(1);
         if(text.length()>LuaScripts.MAX_SOURCE)throw new java.io.IOException("Script is too large");return text;
     }
+    private void movieFile(boolean save) {
+        if (selected == null) return;
+        JFileChooser picker = chooser(null, "KernelN64 replays (*.k64movie)", "k64movie");
+        int result = save ? picker.showSaveDialog(this) : picker.showOpenDialog(this);
+        if (result != JFileChooser.APPROVE_OPTION) return;
+        Path file = picker.getSelectedFile().toPath();
+        if (save && !file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".k64movie"))
+            file = file.resolveSibling(file.getFileName() + ".k64movie");
+        if (save && Files.exists(file) && JOptionPane.showConfirmDialog(this,
+                "Replace the existing replay?", "Export Replay", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+        reportFailure(LuaScripts.movieFile(selected.id, file, save));
+    }
+
     private void openScripts(){
         JFileChooser chooser=chooser(selected==null?null:selected.file,"Lua scripts (*.lua)","lua");chooser.setMultiSelectionEnabled(true);
         if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;

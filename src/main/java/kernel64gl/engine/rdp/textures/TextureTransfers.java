@@ -62,7 +62,10 @@ final class TextureTransfers {
 		int bpl = (int) rowBytes;
 		int height = (int) rows;
 		int src = (int) address;
-		byte[] rdramArray = state.rdram.array();
+        byte[] feedback = kernel64gl.engine.opengl.ColorBufferFeedback.source(state.textureImage.format,
+            state.textureImage.size, state.textureImage.address, src, (int) sourceEnd);
+        byte[] rdramArray = feedback == null ? state.rdram.array() : feedback;
+        if (feedback != null) src -= state.textureImage.address;
 		byte[] tmemArray = state.tmem.array();
 
 		// Line given for 32-bit is half what it seems it should since they split the
@@ -99,7 +102,8 @@ final class TextureTransfers {
 		int bytes = (lrs + 1) << state.loadTile.size >>> 1;
 		int address = state.textureImage.address + ult * state.textureImage.bpl + (uls << state.textureImage.size >>> 1);
 
-		if ((bytes == 0) || ((address + bytes) > state.rdramSize) || (((state.loadTile.tmem << 3) + bytes) > 4096)) {
+		if (bytes == 0 || address < 0 || (long) address + bytes > Math.min(state.rdramSize, state.rdram.limit())
+                || state.loadTile.tmem < 0 || (long) state.loadTile.tmem * 8 + bytes > Math.min(4096, state.tmem.limit())) {
 			return;
 		}
 
@@ -107,7 +111,10 @@ final class TextureTransfers {
 		int src = address;
 		int dest = state.loadTile.tmem << 3;
 
-		byte[] rdramArray = state.rdram.array();
+        byte[] feedback = kernel64gl.engine.opengl.ColorBufferFeedback.source(state.textureImage.format,
+            state.textureImage.size, state.textureImage.address, src, src + bytes);
+        byte[] rdramArray = feedback == null ? state.rdram.array() : feedback;
+        if (feedback != null) src -= state.textureImage.address;
 		byte[] tmemArray = state.tmem.array();
 
 		if (dxt > 0) {

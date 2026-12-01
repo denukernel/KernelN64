@@ -4,6 +4,7 @@ import kerneln64.Main;
 import kerneln64.state.*;
 import org.luaj.vm2.*;
 import org.luaj.vm2.lib.VarArgFunction;
+import java.awt.Color;
 import java.io.*;
 import java.util.*;
 import plugin.ControllerPlugin.Buttons;
@@ -50,6 +51,75 @@ final class LuaApi {
         bind(joypad,"get",a->{int port=port(a.arg1());Buttons keys=new Buttons();if(Main.pif.controllerPlugin instanceof basiccontroller.BasicKeyboardPlugin keyboard)keyboard.peekKeys(port,keys);else if(Main.pif.controllerPlugin!=null)Main.pif.controllerPlugin.getKeys(port,keys);LuaScripts.applyInput(port,keys);LuaTable values=new LuaTable();for(int i=0;i<BUTTONS.length;i++)values.set(BUTTONS[i],LuaValue.valueOf((keys.value&MASKS[i])!=0));values.set("x",LuaValue.valueOf(keys.getXAxis()));values.set("y",LuaValue.valueOf(keys.getYAxis()));return values;});
         bind(states,"save",a->{int slot=slot(a.arg1());s.budget.hostIo(()->{try{SaveStates.save(StateSlots.current().path(slot));}catch(IOException error){throw new UncheckedIOException(error);}});return LuaValue.NONE;});
         bind(states,"load",a->{int slot=slot(a.arg1());s.budget.hostIo(()->{try{SaveStates.load(StateSlots.current().path(slot));}catch(IOException error){throw new UncheckedIOException(error);}});return LuaValue.NONE;});
+        installWatches(s, memory);
+        installOverlay(s);
+        installMovies(s);
+        bind(states, "capture", a -> LuaValue.valueOf(s.checkpoints.capture(s)));
+        bind(states, "restore", a -> { s.checkpoints.restore(s, checkpoint(a.arg1())); return LuaValue.NONE; });
+        bind(states, "release", a -> LuaValue.valueOf(s.checkpoints.release(checkpoint(a.arg1()))));
+    }
+    private static void installWatches(LuaScripts.Session s, LuaTable memory) {
+        bind(memory, "watch", a -> {
+            String kind = a.checkjstring(3);
+            LuaWatches.Type type;
+            try {
+                type = LuaWatches.Type.valueOf(kind.toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException error) {
+                throw new LuaError("watch type must be u8, s8, u16, s16, u32, s32 or float");
+            }
+            s.watches.register(a.checkjstring(1), address(s, a.arg(2), type.bytes), type, callback(a.arg(4)));
+            return LuaValue.NONE;
+        });
+        bind(memory, "unwatch", a -> { s.watches.remove(a.checkjstring(1)); return LuaValue.NONE; });
+    }
+    private static void installOverlay(LuaScripts.Session s) {
+        LuaTable gui = new LuaTable();
+        s.globals.set("gui", gui);
+        bind(gui, "text", a -> {
+            String label = a.checkjstring(3);
+            if (label.length() > 256) throw new LuaError("overlay text must have at most 256 characters");
+            s.overlay.add(new LuaOverlay.Drawing(coordinate(a.arg1()), coordinate(a.arg(2)),
+                    0, 0, color(a.arg(4)), label, false));
+            return LuaValue.NONE;
+        });
+        bind(gui, "line", a -> {
+            s.overlay.add(new LuaOverlay.Drawing(coordinate(a.arg1()), coordinate(a.arg(2)),
+                    coordinate(a.arg(3)), coordinate(a.arg(4)), color(a.arg(5)), null, true));
+            return LuaValue.NONE;
+        });
+        bind(gui, "rect", a -> {
+            int width = coordinate(a.arg(3)), height = coordinate(a.arg(4));
+            if (width < 0 || height < 0) throw new LuaError("overlay dimensions must be nonnegative");
+            s.overlay.add(new LuaOverlay.Drawing(coordinate(a.arg1()), coordinate(a.arg(2)),
+                    width, height, color(a.arg(5)), null, false));
+            return LuaValue.NONE;
+        });
+        bind(gui, "clear", a -> { s.overlay.clear(); return LuaValue.NONE; });
+    }
+    private static void installMovies(LuaScripts.Session s) {
+        LuaTable movie = new LuaTable();
+        s.globals.set("movie", movie);
+        bind(movie, "record", a -> { s.movies.record(); return LuaValue.NONE; });
+        bind(movie, "play", a -> { s.movies.play(); return LuaValue.NONE; });
+        bind(movie, "stop", a -> { s.movies.stop(); return LuaValue.NONE; });
+        bind(movie, "status", a -> LuaValue.valueOf(s.movies.status()));
+        bind(movie, "discard", a -> { s.movies.discard(); return LuaValue.NONE; });
+    }
+    private static int coordinate(LuaValue value) {
+        long point = integer(value);
+        if (point < -4096 || point > 4096) throw new LuaError("overlay coordinates must be -4096 to 4096");
+        return (int) point;
+    }
+    private static Color color(LuaValue value) {
+        if (value.isnil()) return Color.WHITE;
+        long rgb = integer(value);
+        if (rgb < 0 || rgb > 0xffffff) throw new LuaError("overlay color must be 0xRRGGBB");
+        return new Color((int) rgb);
+    }
+    private static int checkpoint(LuaValue value) {
+        long id = integer(value);
+        if (id < 1 || id > Integer.MAX_VALUE) throw new LuaError("invalid checkpoint id");
+        return (int) id;
     }
     private static LuaValue callback(LuaValue value){if(!value.isnil())value.checkfunction();return value;}
     private static long integer(LuaValue value){double n=value.checkdouble();if(!Double.isFinite(n)||n!=Math.rint(n)||n<Long.MIN_VALUE||n>Long.MAX_VALUE)throw new LuaError("expected a finite integer");return (long)n;}

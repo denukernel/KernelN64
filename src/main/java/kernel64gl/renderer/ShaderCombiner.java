@@ -15,6 +15,7 @@ public final class ShaderCombiner extends Combiners {
     };
     private int lastFog=-1;
     private int lodScaleLocation,lodEnabledLocation,lastLodEnabled=-1;
+    private int mipTransformLocation;
     private boolean usesLod;
     private int viewLocation,texturesLocation,lastView=-1,lastTextures=-1;
     private static final String VERTEX="""
@@ -30,7 +31,8 @@ public final class ShaderCombiner extends Combiners {
         """;
     private static final String FRAGMENT="""
         #version 120
-        uniform sampler2D texture0,texture1;
+        uniform sampler2D texture0,texture1,texture2;
+        uniform vec4 mipTransform;
         uniform ivec4 selectors[4];
         uniform int cycles,fogEnabled;
         uniform int debugView,texturesEnabled;
@@ -55,15 +57,21 @@ public final class ShaderCombiner extends Combiners {
         }
         void main() {
             lodFraction=0.0;
+            float footprint=0.0;
             // This branch is uniform across the draw. Other materials need no
             // derivative work; lod materials use guest texels per native pixel.
             if(pairedLodEnabled!=0) {
                 vec2 texels=uv0*lodScale.xy;
                 vec2 dx=abs(dFdx(texels))*lodScale.z,dy=abs(dFdy(texels))*lodScale.w;
-                float footprint=max(max(dx.x,dx.y),max(dy.x,dy.y));
+                footprint=max(max(dx.x,dx.y),max(dy.x,dy.y));
                 lodFraction=clamp(footprint-1.0,0.0,1.0);
             }
             vec4 t0=texturesEnabled!=0?texture2D(texture0,uv0):vec4(1.0),t1=texturesEnabled!=0?texture2D(texture1,uv1):vec4(1.0),result=vec4(0.0);
+            if(pairedLodEnabled==2 && footprint>=2.0) {
+                t0=t1;
+                t1=texture2D(texture2,uv0*mipTransform.xy+mipTransform.zw);
+                lodFraction=clamp(footprint*0.5-1.0,0.0,1.0);
+            }
             for(int cycle=0;cycle<2;cycle++) {
                 if(cycle>=cycles)break;
                 ivec4 rgb=selectors[cycle*2],alpha=selectors[cycle*2+1];
@@ -103,6 +111,8 @@ public final class ShaderCombiner extends Combiners {
         gl.glUniform1i(viewLocation,RendererSettings.debugView);lastView=RendererSettings.debugView;
         gl.glUniform1i(texturesLocation,RendererSettings.textures?1:0);lastTextures=RendererSettings.textures?1:0;
         gl.glUniform1i(gl.glGetUniformLocation(program,"texture0"),0);gl.glUniform1i(gl.glGetUniformLocation(program,"texture1"),1);
+        gl.glUniform1i(gl.glGetUniformLocation(program,"texture2"),2);
+        mipTransformLocation=gl.glGetUniformLocation(program,"mipTransform");
         vertex.color=SHADE;vertex.alpha=SHADE_ALPHA;vertex.secondaryColor=ZERO;
     }
     @Override public void setCombine(GL gl,boolean twoCycles,long mux) {
@@ -122,12 +132,24 @@ public final class ShaderCombiner extends Combiners {
         if(OpenGlGdp.combiners instanceof ShaderCombiner shader) {
             GL gl=OpenGlGdp.gl;gl.glUseProgram(shader.program);
             var cache=OpenGlGdp.cache;
-            // The two bound tiles cover one mip interval. Longer mip chains and
-            // detail/sharpen modes require tile selection beyond this paired path.
-            int lod=geometry && shader.usesLod && cache.textureLevel()==1
-                && (Rsp.gdp.otherMode.w0&kernel64gl.engine.rdp.Gdp.TEX_LOD)!=0
-                && (Rsp.gdp.otherMode.w0&kernel64gl.engine.rdp.Gdp.TEX_DETAIL)==0
-                && cache.current[0]!=null && cache.current[1]!=null?1:0;
+            int lod = 0;
+            if (geometry && shader.usesLod && shader.usesT0 && shader.usesT1
+                && (Rsp.gdp.otherMode.w0 & kernel64gl.engine.rdp.Gdp.TEX_LOD) != 0
+                && (Rsp.gdp.otherMode.w0 & kernel64gl.engine.rdp.Gdp.TEX_DETAIL) == 0
+                && cache.current[0] != null && cache.current[1] != null) {
+                if (cache.textureLevel() == 1) lod = 1;
+                if (cache.hasThirdMip() && Combiners.maxTextureUnits >= 3 && cache.current[2] != null) {
+                    float baseS = cache.getTexS(0, 0), baseT = cache.getTexT(0, 0);
+                    float mipS = cache.getTexS(2, 0), mipT = cache.getTexT(2, 0);
+                    float ds = cache.getTexS(0, 1) - baseS, dt = cache.getTexT(0, 1) - baseT;
+                    if (ds != 0 && dt != 0) {
+                        float scaleS = (cache.getTexS(2, 1) - mipS) / ds;
+                        float scaleT = (cache.getTexT(2, 1) - mipT) / dt;
+                        gl.glUniform4f(shader.mipTransformLocation, scaleS, scaleT, mipS - baseS * scaleS, mipT - baseT * scaleT);
+                        lod = 2;
+                    }
+                }
+            }
             if(shader.lastLodEnabled!=lod){gl.glUniform1i(shader.lodEnabledLocation,lod);shader.lastLodEnabled=lod;}
             if(lod!=0){
                 var texture=cache.current[0];

@@ -60,6 +60,8 @@ final class OpenGlPrimitives {
         gl.glVertex4f(lrx, lry, (depthSource == Gbi.G_ZS_PRIM) ? zDepth : nearZ, 1.0f);
         gl.glVertex4f(ulx, lry, (depthSource == Gbi.G_ZS_PRIM) ? zDepth : nearZ, 1.0f);
         gl.glEnd();
+        if (kerneln64.debugger.DisplayListInspector.capturing())
+            kerneln64.debugger.DisplayListInspector.draw("Line", 1);
         
         gl.glLoadIdentity();
         
@@ -244,6 +246,8 @@ final class OpenGlPrimitives {
             gl.glVertex4f(rect0.x, rect1.y, rect0.z, 1.0f);
         }
         gl.glEnd();
+        if (kerneln64.debugger.DisplayListInspector.capturing())
+            kerneln64.debugger.DisplayListInspector.draw("Textured rectangle", 1);
         
         gl.glLoadIdentity();
         
@@ -291,6 +295,8 @@ final class OpenGlPrimitives {
             gl.glVertex4f(spvert[VTX][0], spvert[VTX][1], spvert[VTX][2], spvert[VTX][3]);
         }
         gl.glEnd();
+        if (kerneln64.debugger.DisplayListInspector.capturing())
+            kerneln64.debugger.DisplayListInspector.draw("Rectangle", 1);
     }
 
 	static void OGL_AddTriangle(float[] vtx1, float[] c1, float[] tex1, float[] vtx2, float[] c2, float[] tex2, float[] vtx3, float[] c3, float[] tex3)  {
@@ -358,6 +364,8 @@ final class OpenGlPrimitives {
         stipple();
         combiners.beforeDraw(gl, true);
         gl.glDrawArrays(GL.GL_TRIANGLES, 0, numVertices);
+        if (kerneln64.debugger.DisplayListInspector.capturing())
+            kerneln64.debugger.DisplayListInspector.draw("Triangle batch", numVertices / 3);
         numTriangles = numVertices = 0;
     }
 }

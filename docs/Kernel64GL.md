@@ -28,8 +28,8 @@ changed only the portrait pixels. the original state was preserved. the relevant
 uses `G_CC_TRILERP`, two texture tiles, and `G_TL_LOD`.
 
 this is a paired-texture lod implementation, not complete rdp mipmapping:
-longer mip chains, detail/sharpen selection and bit-exact lod quantization remain
-unsupported. gln64j and d3d11 retain separate combiner implementations; their
+detail/sharpen selection, chains beyond three tiles and bit-exact lod
+quantization remain unsupported. gln64j and d3d11 retain separate combiner implementations; their
 portrait-transition follow-up is documented in `GLN64j-compatibility.md`.
 
 ## settings
@@ -212,3 +212,20 @@ spin during pruning. the host index resets with the graphics cache.
 
 unassigned f4 and shift speed controls remain available while a controller
 modifier such as ctrl is held. explicit controller bindings still take priority.
+
+## three-tile texture lod
+
+triangle materials using the lod fraction and clamp mode can use three
+consecutive mip tiles when the guest sets a maximum level of two. the shader
+uses the first pair below two guest texels per pixel and the second pair
+above that threshold. each tile keeps its own coordinate transform. the
+renderer uses a third texture unit for the lowest-resolution tile.
+
+## experimental color buffer feedback
+
+enable **experimental color buffer feedback** in the advanced renderer
+settings. the renderer can redirect small rgba16 color targets narrower
+than the active video image while executing a graphics task. if a subsequent
+tile or block load reads that same image in the task, it can use a color
+snapshot. the path requires the opengl framebuffer object extension.
+snapshots are renderer-local and live for one task. the feature starts disabled.

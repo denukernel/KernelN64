@@ -30,8 +30,8 @@ final class TextureUploads {
 	static void update(TextureCache state, boolean IA16, int t, float scaleX, float scaleY, boolean linear) {
 		if (t < 0)
 			t = 0;
-		if (t > 1)
-			t = 1; // textureTile only has 2 entries (0 and 1)
+		if (t >= state.textureTile.length)
+			throw new IllegalArgumentException("Invalid texture unit");
 
 		int maxTexels;
 

@@ -160,7 +160,13 @@ public class OpenGl {
 				Rsp.gdp.gDPPipelineMode(Gbi.G_PM_NPRIMITIVE);
 
 				Rsp.gsp.loadUcode(uc_start, uc_dstart);
-				Rsp.gsp.RSP_ProcessDList();
+                ColorBufferFeedback.beginTask();
+                try {
+                    Rsp.gsp.RSP_ProcessDList();
+                    OpenGlGdp.OGL_DrawTriangles();
+                } finally {
+                    ColorBufferFeedback.endTask();
+                }
 
     }
 

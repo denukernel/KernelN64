@@ -193,7 +193,14 @@ public class Pif {
 		return true;
 	}
 
-	// called by Dma, Main
+	/** Boot policy for modified IPL3 blocks: preserve the legacy 6102 fallback.
+	 * Both register initialization and the first PI DMA must use this policy. */
+	public int getBootCicChipID(ByteBuffer romData) {
+		int detected = getCicChipID(romData);
+		return detected < 0 ? 2 : detected;
+	}
+
+	// Raw detection retains -1 for unrecognized boot blocks.
 	public int getCicChipID(ByteBuffer romData) {
 		long crc = 0;
 
@@ -440,7 +447,7 @@ public class Pif {
 				if (controllerPlugin != null) {
 					ControllerPlugin.Buttons Keys = new ControllerPlugin.Buttons();
 					controllerPlugin.getKeys(control, Keys);
-                    kerneln64.scripting.LuaScripts.applyInput(control, Keys);
+                    kerneln64.scripting.LuaScripts.controllerPoll(control, Keys);
 
 					int buttons = (Keys.value >>> 16);
 					byte x = Keys.getXAxis();

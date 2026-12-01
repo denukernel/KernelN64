@@ -342,7 +342,7 @@ public class Dma {
 	private void firstDma() {
         if(GameSharkCartridge.isFirmware(rom)){dmaUsed=true;return;}
 		dmaUsed = true;
-		switch (pif.getCicChipID(rom)) {
+		switch (pif.getBootCicChipID(rom)) {
 		case 1:
 			rDram.putInt(0x318, rDram.capacity());
 			break;

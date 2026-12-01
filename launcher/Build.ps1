@@ -117,7 +117,7 @@ if (Test-Path -LiteralPath $codeSource) {
 Write-Output "Built: $outputRoot/KernelN64.exe"
 Write-Output "Project launcher: $projectRoot/KernelN64.exe"
 
-foreach ($guide in @('Lua-scripting.md', 'Kernel64GL.md', 'Controller-settings.md', '3D-exporter.md')) {
+foreach ($guide in @('Lua-scripting.md', 'Kernel64GL.md', 'Controller-settings.md', '3D-exporter.md', 'Inspector-and-savestates.md')) {
     New-Item -ItemType Directory -Force -Path (Join-Path $outputRoot 'docs') | Out-Null
     Copy-Item -LiteralPath (Join-Path $projectRoot "docs/$guide") -Destination (Join-Path $outputRoot 'docs') -Force
 }

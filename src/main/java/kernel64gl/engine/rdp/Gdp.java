@@ -376,6 +376,7 @@ public static final int RDP_GETOM_ALPHA_COMPARE_EN(OtherMode om) {return(((om).w
         // rdpFbSize
         // rdpFbWidth (0x3ff)
         // rdpFbAddress (w2 & 0x01ffffff)
+        kernel64gl.engine.opengl.ColorBufferFeedback.colorImage(format, size, width, address);
         if (colorImage.address != address) {
             colorImage.changed = false;
             

@@ -23,6 +23,13 @@ public final class CheatRepository {
         CheatEngine engine=new CheatEngine();engine.setSm64Compatibility(Main.sm64UsCheats);engine.setSm64Build(Main.decompCheats);return engine;
     }
     public static List<Entry> load(Path path,boolean sm64)throws IOException {
+        return load(path, sm64, true);
+    }
+    public static String bootCodes(Path path, boolean sm64) throws IOException {
+        // New catalog entries are always disabled. Build them when opening the editor.
+        return serialize(load(path, sm64, false).stream().filter(entry -> entry.enabled).toList());
+    }
+    private static List<Entry> load(Path path, boolean sm64, boolean includePresets) throws IOException {
         String text=Files.exists(path)?Files.readString(path):"";
         List<Entry> entries=parse(Sm64BurstMusicCodes.upgrade(text));
         for(Entry entry:entries)if(entry.codes.replace("\r\n","\n").equals(Sm64BurstMusicCodes.speedCode(1).replace("\r\n","\n")) || entry.codes.replace("\r\n","\n").equals(Sm64BurstMusicCodes.speedCode(2).replace("\r\n","\n"))){
@@ -31,24 +38,27 @@ public final class CheatRepository {
         if(sm64)for(Entry entry:entries)if(entry.name.equals("Sound Experiments\\Alien sounds and music") && entry.codes.equals("A031C1AF DDDD")) {
             entry.name="Audio\\Documented\\Alien sounds and music (experimental)";entry.group="sound";
         }
-        if(sm64 && !text.startsWith("# KernelN64 named GameShark codes") && !text.startsWith("# Jario64+ named GameShark codes"))
-            for(Entry preset:presets())if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
-        if(sm64 && !text.contains("# Mario-head stretch preset v1") && entries.stream().noneMatch(e->e.name.equals(Sm64HeadStretch.NAME)))
-            entries.addAll(forBuild(List.of(new Entry(Sm64HeadStretch.NAME,Sm64HeadStretch.NOTES,Sm64HeadStretch.CODES,false,""))));
-        if(sm64 && !text.contains("# SM64 expanded preset catalog v2"))
-            for(Entry preset:forBuild(Sm64ExtraCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
-        if(sm64 && !text.contains("# SM64 music presets v4"))
-            for(Entry preset:forBuild(Sm64MusicCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
-        if(sm64 && !text.contains("# SM64 visual presets v1"))
-            for(Entry preset:forBuild(Sm64VisualCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
-        if(sm64 && !text.contains("# SM64 display list presets v1"))
-            for(Entry preset:forBuild(Sm64DisplayListCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
-        if(sm64 && !text.contains("# SM64 scene gfx presets v1"))
-            for(Entry preset:forBuild(Sm64ScenePresetCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
+        if(includePresets && sm64) addMissingPresets(text, entries);
         if(Main.decompCheats!=null)Main.decompCheats.prepare(entries);
         if(Main.decompCheatsRejected)for(var entry:entries)entry.enabled=false;
         AudioCodeSelection.loaded(entries);
         return entries;
+    }
+    private static void addMissingPresets(String text, List<Entry> entries) {
+        if(!text.startsWith("# KernelN64 named GameShark codes") && !text.startsWith("# Jario64+ named GameShark codes"))
+            for(Entry preset:presets())if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
+        if(!text.contains("# Mario-head stretch preset v1") && entries.stream().noneMatch(e->e.name.equals(Sm64HeadStretch.NAME)))
+            entries.addAll(forBuild(List.of(new Entry(Sm64HeadStretch.NAME,Sm64HeadStretch.NOTES,Sm64HeadStretch.CODES,false,""))));
+        if(!text.contains("# SM64 expanded preset catalog v2"))
+            for(Entry preset:forBuild(Sm64ExtraCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
+        if(!text.contains("# SM64 music presets v4"))
+            for(Entry preset:forBuild(Sm64MusicCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
+        if(!text.contains("# SM64 visual presets v1"))
+            for(Entry preset:forBuild(Sm64VisualCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
+        if(!text.contains("# SM64 display list presets v1"))
+            for(Entry preset:forBuild(Sm64DisplayListCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
+        if(!text.contains("# SM64 scene gfx presets v1"))
+            for(Entry preset:forBuild(Sm64ScenePresetCodes.presets()))if(entries.stream().noneMatch(e->e.name.equals(preset.name)))entries.add(preset);
     }
     public static List<Entry> parse(String text) {
         List<Entry> result=parseStructure(text);

@@ -5,6 +5,11 @@ or create scripts in the editor, then choose **run all / restart**. the list sho
 each script and its status. selecting a script opens its editor, output and
 errors. **clear selected log** affects only that script.
 
+**run / restart selected** starts the selected editor text and uses the order
+shown in the list for frame callbacks and overlapping controller overrides.
+**stop selected** releases only that script's overrides, patches and other
+resources. the group controls still act on every script.
+
 scripts have independent lua globals, callbacks and execution budgets. a script
 error or `emu.stop()` stops only that script; the other scripts keep running.
 **stop all** releases every script controller override and temporary memory patch. closing the editor keeps
@@ -98,6 +103,43 @@ these APIs work with sm64 and other games; game-specific RAM addresses depend
 on the exact rom revision or mod. the bundled frame-watch example only reads
 the first RDRAM word, without guessing any game layout.
 
+### watches
+
+```lua
+memory.watch("first rdram word", 0x80000000, "u32", function(current, previous, vi)
+    print(vi, previous, current)
+end)
+```
+
+the **watches** tab shows the selected script's current and previous samples
+for each label. use `u8`, `s8`, `u16`, `s16`, `u32`, `s32` or `float`. the optional
+callback runs on a change in the stored bits. sampling runs before the script's
+`onframe` callback and shares its execution budget. the first sample after
+registration or a state load establishes a fresh baseline. watches update while
+emulation advances. registering the same label replaces it, and
+`memory.unwatch(label)` removes it. each script can have up to 32 watches.
+
+### overlays
+
+```lua
+event.onframe(function(vi)
+    gui.rect(6, 6, 96, 22, 0x88ddff)
+    gui.text(12, 22, string.format("vi %d", vi))
+    gui.line(6, 30, 102, 30, 0x88ddff)
+end)
+```
+
+coordinates use a 320 × 240 space scaled to the emulator display area, with
+the origin at the upper left. `gui.text(x, y, text, rgb)` uses a baseline for
+`y`. `gui.line(x1, y1, x2, y2, rgb)` draws between two points, and
+`gui.rect(x, y, width, height, rgb)` draws an outline. omit the rgb color for
+white. each callback that draws replaces that script's previous drawing list,
+up to 128 commands and 256 characters per text command. use `gui.clear()` to
+clear it. drawings also clear on state load or script exit. the overlay is
+visible in the focused emulator window, including while paused, on displays
+that support translucent windows. screenshots and guest framebuffer captures
+exclude the overlay.
+
 ## input and state slots
 
 ```lua
@@ -119,6 +161,56 @@ state slots are 1-10 and use the same readable per-rom folders as the menus.
 save replaces that slot. at most two slot operations are allowed per callback.
 loading a slot does not restart the lua VM. avoid unconditional state loads in
 `onloadstate` if forward guest progress is desired.
+
+### input recording and playback
+
+call `movie.record()` to capture a starting state and begin recording. call
+`movie.stop()` to finish, then `movie.play()` to restore the starting state and
+replay its input. `movie.status()` reports the current status and
+`movie.discard()` frees the recording. press escape on the game surface to
+abort playback. for example, a script can use the video interrupt counter to
+record a short segment and play it back automatically.
+
+```lua
+local start = emu.framecount()
+local played = false
+movie.record()
+event.onframe(function(vi)
+    if not played and vi - start >= 180 then
+        played = true
+        movie.stop()
+        movie.play()
+    end
+end)
+```
+
+a recording stores the rom hash, starting state and ordered standard
+controller polls, including their port and video interrupt offset. playback
+applies the recorded input after lua overrides. playback ends when the last
+poll is consumed and stops early if poll timing or order diverges. use the
+same emulator settings and account for any scripts that alter emulation or
+react to state loads. raw controller plugins are outside this input path.
+one recording of up to 60,000 polls is retained in memory per script.
+only one recording or playback is active at a time. loading another state
+interrupts it. restarting or stopping the script discards its recording.
+
+### practice checkpoints
+
+```lua
+local start = savestate.capture()
+-- later, at a practice reset point:
+-- savestate.restore(start)
+-- savestate.release(start)
+```
+
+checkpoint handles belong to the calling script. `savestate.restore(handle)`
+uses the standard state-load callback and clears controller overrides.
+`savestate.release(handle)` frees a checkpoint and returns whether it existed.
+numbered slots stay available independently. a script can keep four
+checkpoints. checkpoint and movie start states together have a 32 mib limit
+per script and a 96 mib process limit. script exit releases their memory.
+checkpoint and movie state operations share the two-operation callback limit
+with numbered slots.
 
 ## limits and examples
 
@@ -198,3 +290,17 @@ without an onstop callback, script failures, failed onstop callbacks and budget
 aborts also restored their changes. loading a state discarded earlier ownership;
 newer guest-written values survived cleanup. these checks did not require a ROM
 restart or replacement of the older script source.
+
+## portable replays
+
+use **export replay** in the lua console after the selected running script
+calls `movie.stop()`. the `.k64movie` file contains an embedded savestate
+with its sha-256, the rom hash, cpu core, ram size, plugin names, and ordered
+controller polls. it includes checksums of rdram and cpu registers at periodic
+poll checkpoints. embedded savestates can contain game progress.
+
+run the script that will own playback, then use **import replay** and call
+`movie.play()` from that script. for example, an on-frame callback can call it
+when `movie.status() == "imported"`. match the original core, ram size and
+plugins. playback reports the first mismatched checkpoint or controller poll
+timing it detects. other scripts, cheats, and settings can affect guest state.

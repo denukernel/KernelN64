@@ -23,7 +23,7 @@ import java.awt.*;
 
 public class MenuBar extends JMenuBar {
     private StateSlotMenu stateSlots;
-    private JMenuItem pauseEmulation, endEmulation;
+    private JMenuItem pauseEmulation, stepEmulation, endEmulation;
     private JMenuItem cheatCodes, gameSharkButton;
     private boolean ending;
 
@@ -31,6 +31,7 @@ public class MenuBar extends JMenuBar {
         if (pauseEmulation == null) return;
         boolean running = Main.cpu != null && Main.cpu.running && !ending;
         pauseEmulation.setEnabled(running); endEmulation.setEnabled(running);
+        stepEmulation.setEnabled(running && EmulationControl.canStep());
         pauseEmulation.setText(EmulationControl.paused() ? "Resume Emulation" : "Pause Emulation");
         boolean cheatsAvailable=running && Main.cheats.isEnabled();
         if(cheatCodes!=null)cheatCodes.setEnabled(cheatsAvailable);
@@ -172,7 +173,10 @@ public class MenuBar extends JMenuBar {
                 if (error != null) HostMessages.error("End Emulation", error);
             }));
         });
-        emulation.add(pause); emulation.add(end);
+        stepEmulation = new JMenuItem("Step One Video Interrupt");
+        stepEmulation.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0));
+        stepEmulation.addActionListener(e -> EmulationControl.stepVideoInterrupt());
+        emulation.add(pause); emulation.add(stepEmulation); emulation.add(end);
         emulation.addMenuListener(new javax.swing.event.MenuListener() {
             public void menuSelected(javax.swing.event.MenuEvent e) {
                 refreshEmulationControls();

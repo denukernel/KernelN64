@@ -30,6 +30,43 @@ public final class CompatibilityDatabase {
         records.setProperty(hash + ".graphics", graphics); records.setProperty(hash + ".audio", audio); records.setProperty(hash + ".input", input);
         records.setProperty(hash + ".tested", Instant.now().toString()); save();
     }
+    public record SceneResult(String scene, String renderer, String boot, String graphics,
+                              String audio, String saveLoad, String notes, String tested) {}
+
+    static synchronized List<SceneResult> scenes(String hash) {
+        String prefix = hash + ".scene.";
+        return records.stringPropertyNames().stream()
+            .filter(key -> key.startsWith(prefix) && key.endsWith(".title"))
+            .map(key -> key.substring(0, key.length() - ".title".length()))
+            .map(key -> new SceneResult(records.getProperty(key + ".title"), records.getProperty(key + ".renderer"),
+                records.getProperty(key + ".boot", "Untested"), records.getProperty(key + ".graphics", "Untested"),
+                records.getProperty(key + ".audio", "Untested"), records.getProperty(key + ".saveLoad", "Untested"),
+                records.getProperty(key + ".notes", ""), records.getProperty(key + ".tested", "")))
+            .sorted(Comparator.comparing(SceneResult::scene).thenComparing(SceneResult::renderer)).toList();
+    }
+
+    static synchronized void saveScene(String hash, SceneResult scene) throws IOException {
+        String identity = scene.scene() + "\0" + scene.renderer();
+        String key = hash + ".scene." + Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Properties before = (Properties) records.clone();
+        records.setProperty(key + ".title", scene.scene());
+        records.setProperty(key + ".renderer", scene.renderer());
+        records.setProperty(key + ".boot", scene.boot());
+        records.setProperty(key + ".graphics", scene.graphics());
+        records.setProperty(key + ".audio", scene.audio());
+        records.setProperty(key + ".saveLoad", scene.saveLoad());
+        records.setProperty(key + ".notes", scene.notes());
+        records.setProperty(key + ".tested", Instant.now().toString());
+        try {
+            save();
+        } catch (IOException error) {
+            records.clear();
+            records.putAll(before);
+            throw error;
+        }
+    }
+
     private static void save() throws IOException {
         Path temp = Files.createTempFile(FILE.toAbsolutePath().getParent(), "compatibility-", ".tmp");
         try {
