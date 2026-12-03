@@ -50,6 +50,14 @@ public final class LuaScripts {
     static synchronized void log(Session session,String text){append(session.lines,text);append(lines,"["+session.name+"] "+text);}
     private static synchronized void error(Session session,String text){append(session.errors,text);append(lines,"["+session.name+"] "+text);}
     public static boolean running(){return !active.isEmpty();}
+    public static boolean frameInterpolationEnabled() {
+        boolean enabled = false;
+        for (Session session : active) {
+            if (!session.stopRequested && session.frameInterpolation != null)
+                enabled = session.frameInterpolation;
+        }
+        return enabled;
+    }
     public static Future<?> run(String source,String name){return run(new Script(UUID.randomUUID().toString(),name==null?"editor.lua":name,source));}
     public static Future<?> run(Script script){
         return runSelected(script, List.of());
@@ -177,6 +185,8 @@ public final class LuaScripts {
     public static void stateRestored(){
         LuaPatches.stateRestored();
         LuaMovies.stateRestored();
+        if (Main.video.gfxPlugin instanceof kernel64gl.Kernel64GLPlugin renderer)
+            renderer.resetInterpolation();
         restoreVersion++;
         pending=true;
         for(Session s:active){
@@ -250,6 +260,7 @@ public final class LuaScripts {
         final CorruptorHooks corruptorHooks = new CorruptorHooks();
         final ArrayDeque<String> lines=new ArrayDeque<>(),errors=new ArrayDeque<>();
         LuaValue onFrame=LuaValue.NIL,onLoad=LuaValue.NIL,onStop=LuaValue.NIL;
+        Boolean frameInterpolation;
         volatile boolean stopRequested;
         volatile String status="running";
         boolean stateRestored,finishing,instructionCallback;int lastFrame,prints,ioCalls;

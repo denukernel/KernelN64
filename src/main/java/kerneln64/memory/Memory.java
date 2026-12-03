@@ -196,7 +196,12 @@ public class Memory {
         return lhNonMemory(address);
     }
     public int loadWord(int address) throws MemoryException {
-        access(address,4,false); d3d11.framebuffer.D3DFramebuffers.read(address,4);
+        access(address,4,false);
+        return fetchWord(address);
+    }
+    /** Instruction reads share the memory map but do not trigger data watchpoints. */
+    public int fetchWord(int address) throws MemoryException {
+        d3d11.framebuffer.D3DFramebuffers.read(address,4);
         if(isRam(address,4)) return RDRAM.getInt(address);
         if(address>=0x04000000 && address<=0x04001FFC) return DMEM.getInt(address-0x04000000);
         if(address>=0 && address<0x03F00000) throw new MemoryException("LW outside configured RDRAM: " + Integer.toHexString(address));

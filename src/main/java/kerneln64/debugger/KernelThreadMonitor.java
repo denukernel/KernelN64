@@ -11,8 +11,9 @@ import java.util.*;
 
 /** Host-only sampling session, deliberately excluded from guest savestates. */
 public final class KernelThreadMonitor {
+    public static final int SAMPLE_INTERVAL = 1024;
     public static volatile KernelThreadMonitor active;
-    /** Called only at outer CPU boundaries, including while paused. */
+    /** Called at the sampling interval while running and at each paused-loop iteration. */
     public static void service(Cpu cpu) {
         KernelThreadMonitor monitor = active;
         if (!KernelThreadDialog.monitorOpen && !CoreOptions.pauseOnAudioHandshake && !CoreOptions.pauseOnKernelFault) {
@@ -39,7 +40,7 @@ public final class KernelThreadMonitor {
     final boolean generic;
     private KernelThreadReader.Scheduler scheduler;
     private final Map<Integer, Long> samples = new HashMap<>();
-    private int countdown = 1024, previousFrame;
+    private int previousFrame;
     private long total, started, lastDiscovery, previousAudio;
     private final KernelAudioHandshake handshake = new KernelAudioHandshake();
     private int gameThread;
@@ -72,9 +73,7 @@ public final class KernelThreadMonitor {
         sm64 = Sm64Compatibility.detect(memory.rom).family();
         reset(System.nanoTime());
     }
-    void sample() {
-        if (--countdown != 0) return;
-        countdown = 1024;
+    private void sample() {
         if (scheduler != null) {
             int p = KernelThreadReader.physical(memory.RDRAM, scheduler.address(), 24);
             if (p >= 0) {

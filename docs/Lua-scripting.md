@@ -86,6 +86,11 @@ end
   rdram and returns the count. offsets start at zero. the default offset is
   zero and the default count is the remaining length. each call accepts up to
   4096 bytes. the usual 64 kib temporary write limit and stop cleanup apply.
+- `mod.load_bin(address, path [, offset [, count]])` copies up to 64 kib into
+  a guest allocation during an instruction callback. use it after the game
+  allocates a buffer and before it consumes that buffer. the bytes belong to
+  the game and remain valid after the script stops, like data read by a guest
+  dma. use `mod.patch_bin` for changes that should be undone on stop.
 
 the `mod` api is available to entries loaded through **add mod folder**. the
 console snapshots `.lua` and `.bin` files when you add the folder, with a 4 mib
@@ -169,6 +174,20 @@ the current guest. `emu.getregister("pc")` also accepts `hi`, `lo` and `r0` thro
 `r31`, returning their low 32 bits as unsigned numbers. `emu.pause()` pauses the
 game; use f2 or run a script calling `emu.resume()` to continue. `emu.stop()` ends
 only the calling script. scripts can be started while emulation is paused.
+
+`emu.set_frame_interpolation(true|false|nil)` controls motion interpolation
+in the kernel64gl renderer and returns whether the selected graphics plugin
+supports it. pass `nil` to release your script setting. the last script in
+run order with a setting takes precedence. stopping the script releases its
+setting. state loads clear frame history and preserve the mode.
+
+run `lua/examples/sm64-fps-toggle.lua` and press l+r on controller one to
+switch between native 30 fps and interpolated 60 fps in sm64 us. the mode
+generates a motion-compensated image on the idle video interrupt after each
+pair of rendered frames, adding one native frame of presentation latency.
+the emulated cpu, input polling and game updates keep their original timing.
+interpolation is suspended during fast-forward and for output sizes above
+2,073,600 pixels. motion artifacts around occlusion or quick cuts are possible.
 
 ## memory
 

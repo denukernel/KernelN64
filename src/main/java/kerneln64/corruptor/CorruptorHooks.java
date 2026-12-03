@@ -40,6 +40,12 @@ public final class CorruptorHooks {
     private final Map<Integer, InstructionHook> instructions = new HashMap<>();
 
     public static void onInstruction(Cpu cpu, int pc, int instruction, ByteBuffer ram) {
+        if (LuaScripts.running() || !Corruptor.activeEffects().isEmpty()) {
+            dispatchInstruction(cpu, pc, instruction, ram);
+        }
+    }
+
+    private static void dispatchInstruction(Cpu cpu, int pc, int instruction, ByteBuffer ram) {
         if (pc == SM64_PLAY_SOUND_PC && instruction == SM64_PLAY_SOUND_ENTRY) {
             cpu.GPR[4] = marioSound((int) cpu.GPR[4], (int) cpu.GPR[5], ram);
         }

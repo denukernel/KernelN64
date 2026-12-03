@@ -1,15 +1,21 @@
 package kernel64gl;
 
 import kernel64gl.engine.HlePlugin;
+import kernel64gl.engine.core.Rsp;
+import kernel64gl.engine.opengl.FrameInterpolation;
+import kernel64gl.engine.opengl.OpenGlGdp;
+import kernel64gl.engine.rdp.Gdp;
 
 import javax.media.opengl.GL;
 import javax.swing.*;
 import kerneln64.Main;
+import kerneln64.scripting.LuaScripts;
 
 /** Independent Java OpenGL renderer with its own decoder, cache and draw state. */
 public final class Kernel64GLPlugin extends HlePlugin {
     private Kernel64GLSettings.Options options=Kernel64GLSettings.defaults();
     private int swapInterval=-1;
+    private final FrameInterpolation interpolation = new FrameInterpolation();
     private final java.util.concurrent.atomic.AtomicReference<Kernel64GLSettings.Options> pending=new java.util.concurrent.atomic.AtomicReference<>();
 
     /** Publish from the settings dialog; GL resources change only with their context current. */
@@ -29,8 +35,26 @@ public final class Kernel64GLPlugin extends HlePlugin {
 
     @Override protected void loadSettings() {options=Kernel64GLSettings.load();options.applyRenderer();}
     @Override public void romOpen() {
+        interpolation.reset();
         pending.set(null);loadSettings();swapInterval=-1;super.romOpen();
         System.out.println("graphics: Kernel64GL (independent java renderer, GLSL RDP combiner)");
+    }
+    @Override public void romClosed() {
+        interpolation.reset();
+        super.romClosed();
+    }
+    public void resetInterpolation() {
+        interpolation.reset();
+    }
+    @Override public void updateScreen() {
+        boolean enabled = Main.FrameLimit && Main.SpeedMultiplier == 1
+            && LuaScripts.frameInterpolationEnabled();
+        boolean drawn = (Rsp.gdp.changed & Gdp.CHANGED_COLORBUFFER) != 0;
+        if (interpolation.present(OpenGlGdp.hDC, enabled, drawn, Main.video.currentFrame)) {
+            Rsp.gdp.changed &= ~Gdp.CHANGED_COLORBUFFER;
+        } else {
+            super.updateScreen();
+        }
     }
     public static int requestedSwapInterval(boolean vsync,boolean limited,float speed) {
         return vsync && limited && speed<=1?1:0;

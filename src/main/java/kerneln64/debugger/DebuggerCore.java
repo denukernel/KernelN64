@@ -16,7 +16,6 @@ public final class DebuggerCore {
     record Watch(int address, int length, boolean read, boolean write) {}
     public volatile boolean paused, tracing;
     volatile String reason = "Running";
-    public boolean fetching;
     private int steps, skipPc;
     private boolean skipOnce;
     private boolean monitorPause;
@@ -47,7 +46,7 @@ public final class DebuggerCore {
         trace.addLast(String.format("%08X  %08X  %s",pc,opcode,MipsDisassembler.format(opcode,pc)));
     }
     public void memoryAccess(int address,int length,boolean write) {
-        if (!CoreOptions.debuggerEnabled || fetching || watches.isEmpty()) return;
+        if (watches.isEmpty() || !CoreOptions.debuggerEnabled) return;
         for (Watch w : watches) if ((write?w.write:w.read) && (long)address < (long)w.address+w.length && (long)address+length>w.address) {
             pause(String.format("%s %08X at PC %08X",write?"Write":"Read",address,cpu.pc)); return;
         }

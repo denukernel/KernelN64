@@ -6,6 +6,7 @@ import kerneln64.Main;
 
 
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.nio.ByteBuffer;
 import java.nio.file.*;
 import java.time.LocalDateTime;
@@ -23,6 +24,9 @@ public final class Screenshots {
         requested.set(true);
     }
     public static BufferedImage readDrawable(GLAutoDrawable drawable, int readBuffer) {
+        return readDrawable(drawable, readBuffer, null);
+    }
+    public static BufferedImage readDrawable(GLAutoDrawable drawable, int readBuffer, ByteBuffer scratch) {
         GLContext context = drawable.getContext();
         boolean acquired = GLContext.getCurrent() != context;
         if (acquired && context.makeCurrent() == GLContext.CONTEXT_NOT_CURRENT) throw new IllegalStateException("Cannot access the rendered frame.");
@@ -31,12 +35,14 @@ public final class Screenshots {
             try {
                 int w = drawable.getWidth(), h = drawable.getHeight();
                 if (w <= 0 || h <= 0 || (long) w * h > 16_777_216) throw new IllegalStateException("Invalid screenshot dimensions.");
-                ByteBuffer pixels = ByteBuffer.allocateDirect(w * h * 4);
+                ByteBuffer pixels = scratch == null ? ByteBuffer.allocateDirect(w * h * 4) : scratch.clear();
                 gl.glReadBuffer(readBuffer); gl.glReadPixels(0, 0, w, h, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, pixels);
                 BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+                int[] rgb = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
                 for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
                     int i = (y * w + x) * 4;
-                    image.setRGB(x, h - 1 - y, ((pixels.get(i) & 255) << 16) | ((pixels.get(i + 1) & 255) << 8) | (pixels.get(i + 2) & 255));
+                    rgb[(h - 1 - y) * w + x] = ((pixels.get(i) & 255) << 16)
+                        | ((pixels.get(i + 1) & 255) << 8) | (pixels.get(i + 2) & 255);
                 }
                 return image;
             } finally { gl.glReadBuffer(old[0]); }
@@ -80,6 +86,9 @@ public final class Screenshots {
     }
     /** Present a rewind preview without replaying any guest graphics commands. */
     public static void presentDrawable(GLAutoDrawable drawable, BufferedImage image, int buffer) {
+        presentDrawable(drawable, image, buffer, null);
+    }
+    public static void presentDrawable(GLAutoDrawable drawable, BufferedImage image, int buffer, ByteBuffer scratch) {
         GLContext context = drawable.getContext();
         boolean acquired = GLContext.getCurrent() != context;
         if (acquired && context.makeCurrent() == GLContext.CONTEXT_NOT_CURRENT) throw new IllegalStateException("Cannot present rewind frame.");
@@ -95,9 +104,12 @@ public final class Screenshots {
                 gl.glDisable(GL.GL_ALPHA_TEST); gl.glDisable(GL.GL_BLEND); gl.glDisable(GL.GL_FOG);
                 gl.glColorMask(true, true, true, true); gl.glDrawBuffer(buffer); gl.glViewport(0, 0, drawable.getWidth(), drawable.getHeight());
                 gl.glRasterPos2i(0, 0); gl.glPixelZoom(drawable.getWidth() / (float)image.getWidth(), drawable.getHeight() / (float)image.getHeight());
-                ByteBuffer pixels = ByteBuffer.allocateDirect(image.getWidth() * image.getHeight() * 4);
-                for (int y = image.getHeight() - 1; y >= 0; y--) for (int x = 0; x < image.getWidth(); x++) {
-                    int rgb = image.getRGB(x, y); pixels.put((byte)(rgb >> 16)).put((byte)(rgb >> 8)).put((byte)rgb).put((byte)255);
+                int width = image.getWidth();
+                ByteBuffer pixels = scratch == null ? ByteBuffer.allocateDirect(width * image.getHeight() * 4) : scratch.clear();
+                int[] row = new int[width];
+                for (int y = image.getHeight() - 1; y >= 0; y--) {
+                    image.getRGB(0, y, width, 1, row, 0, width);
+                    for (int rgb : row) pixels.putInt(rgb << 8 | 255);
                 }
                 pixels.flip(); gl.glDrawPixels(image.getWidth(), image.getHeight(), GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, pixels); gl.glFlush();
             } finally {

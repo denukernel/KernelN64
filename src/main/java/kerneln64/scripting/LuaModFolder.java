@@ -114,6 +114,27 @@ public final class LuaModFolder {
                 return valueOf((int) count);
             }
         });
+        api.set("load_bin", new VarArgFunction() {
+            @Override public Varargs invoke(Varargs args) {
+                if (!session.instructionCallback || session.finishing) {
+                    throw new LuaError("mod.load_bin requires an instruction callback for a game-owned buffer");
+                }
+                LuaString data = binary(args.arg(2));
+                long offset = args.arg(3).isnil() ? 0 : LuaApi.integer(args.arg(3));
+                long count = args.arg(4).isnil() ? data.length() - offset : LuaApi.integer(args.arg(4));
+                if (offset < 0 || offset > data.length() || count < 1 || count > 65536 || count > data.length() - offset) {
+                    throw new LuaError("mod.load_bin requires a valid asset slice of 1 to 65536 bytes");
+                }
+                int length = (int) count;
+                int address = LuaApi.address(session, args.arg(1), length);
+                byte[] bytes = new byte[length];
+                data.copyInto((int) offset, bytes, 0, length);
+                d3d11.framebuffer.D3DFramebuffers.write(address, length);
+                session.memory.RDRAM.put(address, bytes, 0, length);
+                for (int at = address & ~3; at < address + length; at += 4) session.cpu.invalidateCode(at);
+                return valueOf(length);
+            }
+        });
         session.globals.set("mod", api);
     }
 

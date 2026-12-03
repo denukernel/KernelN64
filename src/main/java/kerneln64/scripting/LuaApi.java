@@ -20,6 +20,11 @@ final class LuaApi {
         s.globals.set("memory",memory);s.globals.set("emu",emu);s.globals.set("event",event);s.globals.set("joypad",joypad);s.globals.set("savestate",states);
         bind(s.globals,"print",args->{if(s.prints++<64){StringBuilder line=new StringBuilder();for(int i=1;i<=Math.min(args.narg(),32);i++){if(i>1)line.append('\t');String part=args.arg(i).tojstring();line.append(part,0,Math.min(1024,part.length()));if(line.length()>1024)break;}LuaScripts.log(s,line.toString());}return LuaValue.NONE;});
         bind(emu,"framecount",a->LuaValue.valueOf(Main.video.currentFrame));
+        bind(emu, "set_frame_interpolation", a -> {
+            LuaValue mode = a.arg1();
+            s.frameInterpolation = mode.isnil() ? null : mode.checkboolean();
+            return LuaValue.valueOf(Main.video.gfxPlugin instanceof kernel64gl.Kernel64GLPlugin);
+        });
         bind(emu,"romname",a->LuaValue.valueOf(Main.currentRomFile.getName()));
         bind(emu,"romhash",a->LuaValue.valueOf(Main.currentRomHash));
         bind(emu,"ram_size",a->LuaValue.valueOf(s.memory.RDRAM.capacity()));

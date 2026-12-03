@@ -25,7 +25,6 @@ import kerneln64.ui.CoreOptions;
 import kerneln64.debugger.CrashDiagnostics;
 import kerneln64.debugger.DebuggerCore;
 import kerneln64.memory.Dma;
-import kerneln64.debugger.KernelThreadDialog;
 import kerneln64.debugger.KernelThreadMonitor;
 import kerneln64.memory.Memory;
 import kerneln64.hardware.Pif;
@@ -529,14 +528,17 @@ public class Cpu {
     // The main emulation loop
     private void startInterpreterCPU() {
         boolean displayedPause = false;
+        int instructionsUntilMonitor = 1;
         while (running) {
             java.util.concurrent.FutureTask<Void> command;
             while ((command = commands.poll()) != null) command.run();
             if (!running) break;
             if (kerneln64.scripting.LuaScripts.running()) kerneln64.scripting.LuaScripts.service(this);
-            if (CoreOptions.pauseOnKernelFault || CoreOptions.pauseOnAudioHandshake || KernelThreadMonitor.active != null || KernelThreadDialog.monitorOpen)
+            if (displayedPause || --instructionsUntilMonitor == 0) {
                 KernelThreadMonitor.service(this);
-            if (pauseState.serviceStep(Main.video.currentFrame, debugger.paused))
+                instructionsUntilMonitor = KernelThreadMonitor.SAMPLE_INTERVAL;
+            }
+            if (pauseState.stepping && pauseState.serviceStep(Main.video.currentFrame, debugger.paused))
                 kerneln64.ui.EmulationControl.refreshTitle();
             if (pauseState.blocked() || !debugger.beforeInstruction()) {
                 if (!displayedPause) { kerneln64.ui.PausedFrame.show(this); displayedPause = true; }
@@ -574,17 +576,11 @@ public class Cpu {
             // 5. Update Program Counter
             pc += 4;
             GPR[0] = 0;
-
-            // 6. Speed & Sync Handling
-            if (Main.FrameLimit) {
-
-            }
         }
     }
     private void fetchInstruction() throws TlbException, MemoryException {
         int physical = cop0.translateVaddr(pc);
-        debugger.fetching = true;
-        try { inst = mem.loadWord(physical); } finally { debugger.fetching = false; }
+        inst = mem.fetchWord(physical);
         debugger.record(pc, inst);
         CrashDiagnostics.instruction(pc, inst);
         CorruptorHooks.onInstruction(this, pc, inst, mem.RDRAM);
