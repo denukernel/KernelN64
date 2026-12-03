@@ -54,6 +54,7 @@ User-captured scenes from the two tested games. These screenshots show specific 
 * HLE audio, configurable fast mode, controller mapping and window settings.
 * Savestates with numbered/named slots, file import/export and rewind.
 * GameShark cheats, SM64 presets and address mapping for supported SM64 decomp builds with a matching ELF.
+* **Tools > KernelN64 Corruptor** provides seeded live display list, texture and glyph effects. See [Lua scripting](docs/Lua-scripting.md#corruptor) for script controls.
 * CPU debugger, memory tools and a guest kernel thread monitor with audio handshake diagnostics.
 * single-frame 3d scene export to OBJ, GLB and VRML, with textures and vertex colors.
 * Recent ROMs and an EXE launcher for external tools.

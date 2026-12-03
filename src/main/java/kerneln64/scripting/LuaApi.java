@@ -33,6 +33,7 @@ final class LuaApi {
         bind(event,"onframe",a->{s.onFrame=callback(a.arg1());return LuaValue.NONE;});
         bind(event,"onloadstate",a->{s.onLoad=callback(a.arg1());return LuaValue.NONE;});
         bind(event,"onstop",a->{s.onStop=callback(a.arg1());return LuaValue.NONE;});
+        s.corruptorHooks.installLua(s.globals, event, LuaApi::integer);
         for(int bytes:new int[]{1,2,4}){
             bind(memory,"read_u"+(bytes*8),a->{int p=address(s,a.arg1(),bytes);coherentRead(p,bytes);long value=bytes==1?s.memory.RDRAM.get(p)&255:bytes==2?s.memory.RDRAM.getShort(p)&65535:Integer.toUnsignedLong(s.memory.RDRAM.getInt(p));return LuaValue.valueOf((double)value);});
             bind(memory,"read_s"+(bytes*8),a->{int p=address(s,a.arg1(),bytes);coherentRead(p,bytes);int value=bytes==1?s.memory.RDRAM.get(p):bytes==2?s.memory.RDRAM.getShort(p):s.memory.RDRAM.getInt(p);return LuaValue.valueOf(value);});
@@ -122,7 +123,7 @@ final class LuaApi {
         return (int) id;
     }
     private static LuaValue callback(LuaValue value){if(!value.isnil())value.checkfunction();return value;}
-    private static long integer(LuaValue value){double n=value.checkdouble();if(!Double.isFinite(n)||n!=Math.rint(n)||n<Long.MIN_VALUE||n>Long.MAX_VALUE)throw new LuaError("expected a finite integer");return (long)n;}
+    static long integer(LuaValue value){double n=value.checkdouble();if(!Double.isFinite(n)||n!=Math.rint(n)||n<Long.MIN_VALUE||n>Long.MAX_VALUE)throw new LuaError("expected a finite integer");return (long)n;}
     private static int address(LuaScripts.Session s,LuaValue value,int length){
         long number=integer(value);if(number<Integer.MIN_VALUE||number>0xffffffffL)throw new LuaError("address must fit 32 bits");
         int raw=(int)number;int p=(raw&0xE0000000)==0x80000000||(raw&0xE0000000)==0xA0000000?raw&0x1fffffff:raw;

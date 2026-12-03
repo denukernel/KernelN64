@@ -41,6 +41,52 @@ other emulators. host files, process execution, Java access, dynamic loading
 and Lua coroutines are unavailable to scripts. file open/save belongs to the
 editor; guest save slots use the explicit API below.
 
+## corruptor
+
+open **tools > kerneln64 corruptor** during gameplay to mix display list colors,
+tile shifts, texture colors and glyph transforms. the seed repeats the selection
+and effect for the same inputs. coverage is the percentage of eligible commands
+or textures selected by that seed. glyph mode recognizes common small ia and hud
+textures by format and dimensions, so similarly shaped game art can be affected.
+live effects clear when you end, reopen or restart the rom.
+
+```lua
+corruptor.set("display_list", 42, 50)
+corruptor.set("tile_shift", 42, 25)
+corruptor.set("texture", 42, 70)
+corruptor.set("font", 42)
+```
+
+`corruptor.set(mode, seed, coverage)` accepts signed 32-bit seeds and coverage
+from 0 to 100. omitted coverage defaults to 100. pass 0 to release one mode,
+or call `corruptor.clear()` to release all modes owned by the script. scripts
+override manual settings for modes they control. stopping a script releases its
+effects. use `memory.patch_*` for custom guest memory corruptions.
+
+`corruptor.projection(options, seed)` configures the perspective projection
+for this script. use `scale_x` and `scale_y` to change the projected size,
+`offset_x` and `offset_y` to shift the view, and `jitter_x` and `jitter_y` for
+a seeded shift per matrix address. offsets and jitter use normalized screen
+coordinates. scales default to 1, offsets and jitter to 0, and each value
+accepts -16 to 16. the optional signed 32-bit seed defaults to 0. pass
+`nil` to release this projection. stopping the script or calling
+`corruptor.clear()` also releases it.
+
+## instruction callbacks
+
+`event.oninstruction(pc, word, callback, output_register)` runs a callback
+before the instruction executes when both its aligned virtual RDRAM address
+and its 32-bit instruction word match. check `emu.romhash()` before registering
+addresses for a specific rom. the callback can read registers through
+`emu.getregister`. with an output register from 1 to 31, returning a 32-bit
+value replaces that register and returning `nil` leaves it alone. omit the
+output register for a callback that only observes or patches memory.
+
+a script can register up to 32 addresses. registering the same address
+replaces that script's previous callback there. pass a `nil` callback to
+unregister the address. callbacks run in script order and are released on stop.
+run savestate operations from outside instruction callbacks.
+
 ## frame and lifecycle callbacks
 
 ```lua
@@ -241,13 +287,75 @@ to reset gameplay effects. these scripts never save or replace a state slot.
 | `sm64-audio-wobble.lua` | oscillating pitch for newly played notes, within 2.5 semitones |
 | `sm64-audio-broken-scale.lua` | alternating bass/fifth with a crooked repeating scale |
 | `sm64-music-tempo.lua` | current music cycles 72, 120, 180 and 240 bpm, every 240 VI callbacks |
+| `sm64-alien-audio.lua` | eight alien distortions with adjustable sound-effect gain, including four slow randomized presets |
 | `sm64-gfx-squash.lua` | cycles the guest squash/stretch model animation; movement and jumping are also affected |
+| `sm64-model-distortion.lua` | twists mario’s animated joints, exaggerates the airborne pose, pulses clothing colors, and flattens and lifts bowser’s model in the final arena |
+| `sm64-world-glitch.lua` | thin world projection, scrambled sky tiles and text, twisted animations, slow broken layer notes, and cannon-opening sounds |
+| `sm64-robot-puppet.lua` | floating head and limbs, five-step walking poses during running, looping jump poses, robot audio, and objects that lean and slide toward mario |
 | `sm64-blj-assist.lua` | manually start a long jump, then hold L + Z and steer backward; pulses A, preserving your stick and camera controls |
 
 release L or Z to disengage the blj assist. it activates only during long-jump,
 long-jump landing and landing-stop actions. it does not force speed or teleport;
 positioning, stairs or a low ceiling are still required. its A cadence targets
 this 30 fps US game running at 60 VI/s. stopping or loading a state clears input.
+
+`sm64-model-distortion.lua` uses the verified sm64 us extended layout. it edits
+mario’s rotation samples and model scale, with a stronger effect when his
+action is airborne. set `mario_colors = false` to turn off the color pulses,
+or increase `color_interval` to slow them down. the bowser effect is scoped
+to the final boss arena, level `0x22`, and moves the rendered model separately
+from the physical object. stop the script to release its temporary patches.
+
+`sm64-world-glitch.lua` uses the verified sm64 us extended layout. it squeezes
+the 3d view horizontally with a drifting center. in areas with a supported
+tiled skybox, the tiles scramble periodically. hud and dialog glyphs swap
+between mixed letters and hash marks. music plays at 46–72 bpm and changes
+individual notes in pitch, spacing, and stereo position. mario’s voice and
+discrete movement sounds become the cannon cover opening sound. sound effects
+default to 30% gain through `sfx_volume_percent`. stopping the script releases
+its ram patches, sound callback, and projection. edit `play_sound` and
+`cannon_route` to change the instruction guard and sound routing, or
+`projection` to change the perspective squeeze and shift. restart to apply
+these settings.
+
+`sm64-robot-puppet.lua` needs the verified sm64 us extended rom and a
+kerneln64 build with `event.oninstruction`. edit the settings at the top and
+restart to change the limb gaps, walking animation speed, jump loops,
+boing replacement, robot pitch and buzz, or object pull. nearby 3d objects
+slide and lean toward moving mario during scene rendering. render positions
+return to their gameplay values after the draw. pause and all eight red-coin
+chimes use the same fixed-pitch treatment as the music, with separate toggles.
+mario voice and discrete mario action sounds use the `SOUND_GENERAL_BOING3`
+sample.
+
+the preset's `instructions` table defines the scene, pose, audio mix, and
+sound request instruction points. `boing_route` defines which sound requests
+to replace. `robot_routes` selects music players, the menu channel, and the
+pause and red-coin sound ids.
+
+in `sm64-alien-audio.lua`, change `local preset = 1` and restart the script to
+switch between **1 broken orbit**, **2 gravity well**, **3 signal shred**, and
+**4 mirror relay**. gravity well pulls the sound down and stretches the beat.
+signal shred jumps rapidly between slow and fast passages. broken orbit sweeps
+instruments through stereo, while mirror relay gives neighboring note layers
+contrasting pitch shifts. music layers can move independently in pitch and
+stereo, gain or lose emphasis, and play shorter or longer intervals between
+notes. the song keeps using its current sequence and sound bank.
+
+presets **5 sonar drift**, **6 deep freeze**, **7 broken beacon**, and
+**8 drifting echo** keep the tempo below 100 bpm and stretch layer note spacing.
+each note gets a chosen pitch, articulation, emphasis, and stereo position that
+hold until the next note. the choices repeat from the same starting state and
+inputs. deep freeze is the slowest preset.
+
+these distortions are inspired by `A031C1AF DDDD` and use the verified sm64 us
+extended audio layout. change `local sfx_volume_percent = 10` to any number
+from 10 to 100 and restart the script. 100 uses the game mix gain. presets
+1–8 apply fixed sound-effect transposes of **+7**, **−9**, **+12**, **−5**,
+**+5**, **−12**, **+9**, and **−7** semitones, respectively. the gain boost
+applies to music instruments. use stereo to hear the music pan movement.
+stop the script to release the effects. already queued audio can finish
+after stopping.
 
 music presets modify pitch or tempo of the current song, not its sequence id.
 tempo leaves the sound-effect player alone; pitch-table changes can also alter

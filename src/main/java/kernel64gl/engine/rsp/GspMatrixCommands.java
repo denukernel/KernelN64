@@ -33,9 +33,10 @@ final class GspMatrixCommands {
 			return;
 		state.loadMatrix(state.tmpmtx, address);
 		if ((param & Gbi.G_MTX_PROJECTION) != 0) {
-			if ((param & Gbi.G_MTX_LOAD) != 0)
+			if ((param & Gbi.G_MTX_LOAD) != 0) {
+				kerneln64.corruptor.CorruptorHooks.squeezePerspective(state.tmpmtx, address);
 				Math3D.copyMatrix(state.matrix.projection, state.tmpmtx);
-			else
+			} else
 				Math3D.multMatrix(state.matrix.projection, state.tmpmtx);
 		} else {
 			if ((param & Gbi.G_MTX_PUSH) != 0 && (state.matrix.modelViewi < (state.matrix.stackSize - 1))) {

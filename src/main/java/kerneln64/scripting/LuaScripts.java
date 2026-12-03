@@ -1,6 +1,9 @@
 package kerneln64.scripting;
 
 import kerneln64.Main;
+import kerneln64.corruptor.CorruptorHooks;
+import kerneln64.corruptor.CorruptorHooks.InstructionHook;
+import kerneln64.corruptor.CorruptorHooks.Sm64Hook;
 import kerneln64.cpu.Cpu;
 import kerneln64.memory.Memory;
 import org.luaj.vm2.*;
@@ -181,6 +184,22 @@ public final class LuaScripts {
             s.overlay.reset();
         }
     }
+    public static void runCorruptorHook(Cpu cpu, Sm64Hook hook, Varargs arguments) {
+        for (Session session : active) {
+            LuaValue callback = session.corruptorHooks.callback(hook);
+            if (callback != null && session.cpu == cpu
+                    && !session.stateRestored && !session.stopRequested) {
+                session.execute(() -> callback.invoke(arguments), false);
+            }
+        }
+    }
+    public static void runInstructionHook(Cpu cpu, int pc, int fetched) {
+        for (Session session : active) {
+            if (session.cpu != cpu || session.stateRestored || session.stopRequested) continue;
+            InstructionHook hook = session.corruptorHooks.instruction(pc, fetched);
+            if (hook != null) session.runInstruction(hook);
+        }
+    }
     public static void stopped(Cpu cpu){stopEpoch.incrementAndGet();for(Session s:reversedActive())if(s.cpu==cpu)finish(s,"rom ended");}
     public static void applyInput(int controller,Buttons keys){
         if(controller<0||controller>=4)return;
@@ -208,6 +227,7 @@ public final class LuaScripts {
         finally{
             try{LuaPatches.release(session);}
             finally{
+                session.corruptorHooks.close();
                 session.movies.discard();
                 session.checkpoints.clear();
                 session.watches.clear();
@@ -225,11 +245,12 @@ public final class LuaScripts {
         final LuaOverlay overlay = new LuaOverlay();
         final LuaCheckpoints checkpoints = new LuaCheckpoints();
         final LuaMovies movies = new LuaMovies(this);
+        final CorruptorHooks corruptorHooks = new CorruptorHooks();
         final ArrayDeque<String> lines=new ArrayDeque<>(),errors=new ArrayDeque<>();
         LuaValue onFrame=LuaValue.NIL,onLoad=LuaValue.NIL,onStop=LuaValue.NIL;
         volatile boolean stopRequested;
         volatile String status="running";
-        boolean stateRestored,finishing;int lastFrame,prints,ioCalls;
+        boolean stateRestored,finishing,instructionCallback;int lastFrame,prints,ioCalls;
         Session(Cpu cpu,Script script){
             this.cpu=cpu;memory=Main.mem;id=script.id();name=script.name();source=script.source();lastFrame=Main.video.currentFrame;
             globals.load(new BaseLib());globals.load(new PackageLib());globals.load(new TableLib());globals.load(new StringLib());globals.load(new JseMathLib());globals.load(new Bit32Lib());globals.load(budget);
@@ -237,9 +258,26 @@ public final class LuaScripts {
             for(String unavailable:new String[]{"io","os","luajava","debug","package","require","dofile","loadfile","load","collectgarbage","coroutine"})globals.set(unavailable,LuaValue.NIL);
             LuaApi.install(this);
         }
-        void execute(Runnable action){
-            budget.begin();prints=ioCalls=0;overlay.begin();
-            try{action.run();budget.verify();if(stopRequested)finish(this,"stopped");else overlay.publish();}
+        void execute(Runnable action){execute(action, true);}
+        void runInstruction(InstructionHook hook) {
+            execute(() -> {
+                instructionCallback = true;
+                try {
+                    LuaValue value = hook.callback().call();
+                    if (hook.outputRegister() != 0 && !value.isnil() && !stopRequested) {
+                        int replacement = CorruptorHooks.word(LuaApi.integer(value));
+                        budget.verify();
+                        cpu.GPR[hook.outputRegister()] = replacement;
+                    }
+                } finally {
+                    instructionCallback = false;
+                }
+            }, false);
+        }
+        void execute(Runnable action, boolean publishOverlay){
+            budget.begin();prints=ioCalls=0;
+            if(publishOverlay)overlay.begin();
+            try{action.run();budget.verify();if(stopRequested)finish(this,"stopped");else if(publishOverlay)overlay.publish();}
             catch(ScriptAbort failure){if(!stopRequested)error(this,failure.getMessage());finish(this,stopRequested?"stopped":"execution limit reached");}
             catch(RuntimeException|StackOverflowError failure){error(this,"script error: "+failure.getMessage());finish(this,"script error");}
         }
@@ -250,6 +288,7 @@ public final class LuaScripts {
         void begin(){remaining=100000;deadline=System.nanoTime()+150_000_000L;}
         void verify(){if(remaining<0||System.nanoTime()>deadline)throw new ScriptAbort("lua callback exceeded its execution budget");}
         void hostIo(Runnable action){
+            if(session.instructionCallback)throw new LuaError("state operations must run outside an instruction callback");
             if(++session.ioCalls>2)throw new LuaError("at most two state operations per callback");
             long before=System.nanoTime();try{action.run();}finally{deadline+=System.nanoTime()-before;}
         }

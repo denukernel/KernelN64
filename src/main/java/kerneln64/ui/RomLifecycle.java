@@ -108,6 +108,7 @@ public final class RomLifecycle {
     }
     public static void endEmulation() throws IOException {
         stopCpu();
+        kerneln64.corruptor.Corruptor.reset();
         KeyboardRouting.release();
         CloseCpu();
         Rewind.clear();
@@ -139,6 +140,7 @@ public final class RomLifecycle {
 		// Let queued graphics/EDT work finish before replacing shared plugin state.
         long loadStarted = LaunchTiming.begin();
 		stopCpu();
+        kerneln64.corruptor.Corruptor.reset();
 		CloseCpu(); // Properly shut down plugins and save chips
         Rewind.clear(); Rewind.held = false; CrashDiagnostics.reset();
         LaunchTiming.phase(loadStarted, "previous ROM closed");

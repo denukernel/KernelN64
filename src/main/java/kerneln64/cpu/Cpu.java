@@ -33,6 +33,7 @@ import kerneln64.state.Rewind;
 import kerneln64.hardware.Rsp;
 import kerneln64.hardware.Video;
 import kerneln64.Main;
+import kerneln64.corruptor.CorruptorHooks;
 
 
 import kerneln64.memory.Memory.MemoryException;
@@ -586,6 +587,7 @@ public class Cpu {
         try { inst = mem.loadWord(physical); } finally { debugger.fetching = false; }
         debugger.record(pc, inst);
         CrashDiagnostics.instruction(pc, inst);
+        CorruptorHooks.onInstruction(this, pc, inst, mem.RDRAM);
         if (!cacheInstructions) return;
         int index = physical < 0x800000 ? physical >>> 2
                 : physical >= 0x04000000 && physical < 0x04002000 ? (physical - 0x03800000) >>> 2 : -1;

@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.util.Properties;
 import javax.swing.ImageIcon;
 import javax.swing.JFrame;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.UIManager;
 import kerneln64.memory.Memory.MemoryException;
@@ -60,6 +61,7 @@ public final class ApplicationStartup {
         javax.swing.SwingUtilities.invokeLater(() -> {
             if (!menusPending) return;
             menusPending = false;
+            panel.removeAll();
             hMainWindow.setJMenuBar(new MenuBar());
             hMainWindow.pack();
             MainWindowVisibility.restore();
@@ -77,31 +79,6 @@ public final class ApplicationStartup {
 
 		Debug.init();
 		loadConfig();
-        if (arguments.rom() != null) {
-            booting = true;
-            SingleInstance.prepareInitialRom();
-            if (config.getProperty("GFX_PLUGIN", "gln64j.GLN64jPlugin").matches("gln64j\\.GLN64jPlugin|kernel64gl\\.Kernel64GLPlugin")) {
-                Thread graphics = new Thread(() -> {
-                    try {
-                        kernel64gl.engine.opengl.NativeLibraries.install();
-                        var factory = javax.media.opengl.GLDrawableFactory.getFactory();
-                        if (factory.canCreateGLPbuffer()) {
-                            var buffer = factory.createGLPbuffer(new javax.media.opengl.GLCapabilities(), null, 1, 1, null);
-                            try {
-                                var context = buffer.getContext();
-                                if (context.makeCurrent() != javax.media.opengl.GLContext.CONTEXT_NOT_CURRENT) context.release();
-                                graphicsReady.join();
-                            } finally { buffer.destroy(); }
-                        }
-                    } catch (RuntimeException | LinkageError ignored) {
-                        // The selected plugin reports any initialization failure normally.
-                    }
-                }, "KernelN64 graphics startup");
-                graphics.setDaemon(true);
-                graphics.start();
-            }
-        }
-
         try {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
         } catch (Exception ex) {
@@ -179,10 +156,12 @@ public final class ApplicationStartup {
 		});
 
         menusPending = arguments.rom() != null;
+        booting = menusPending;
         if (!menusPending) hMainWindow.setJMenuBar(new MenuBar());
 
-		panel = new JPanel();
+		panel = new JPanel(new java.awt.BorderLayout());
 		panel.setPreferredSize(new java.awt.Dimension(WindowWidth, WindowHeight));
+		if (menusPending) panel.add(new JLabel("Loading ROM...", JLabel.CENTER));
 		hMainWindow.getContentPane().add(panel);
         emulationStatus = new EmulationStatus();
         hMainWindow.add(emulationStatus, java.awt.BorderLayout.SOUTH);
@@ -196,9 +175,31 @@ public final class ApplicationStartup {
 			System.err.println("Could not load application icon.");
 		}
 
-        if (!menusPending) {
-            hMainWindow.pack();
-            MainWindowVisibility.showInitial();
+        // Show the startup panel before ROM loading reaches graphics setup.
+        MainWindowVisibility.showInitial();
+
+        if (arguments.rom() != null) {
+            SingleInstance.prepareInitialRom();
+            if (config.getProperty("GFX_PLUGIN", "gln64j.GLN64jPlugin").matches("gln64j\\.GLN64jPlugin|kernel64gl\\.Kernel64GLPlugin")) {
+                Thread graphics = new Thread(() -> {
+                    try {
+                        kernel64gl.engine.opengl.NativeLibraries.install();
+                        var factory = javax.media.opengl.GLDrawableFactory.getFactory();
+                        if (factory.canCreateGLPbuffer()) {
+                            var buffer = factory.createGLPbuffer(new javax.media.opengl.GLCapabilities(), null, 1, 1, null);
+                            try {
+                                var context = buffer.getContext();
+                                if (context.makeCurrent() != javax.media.opengl.GLContext.CONTEXT_NOT_CURRENT) context.release();
+                                graphicsReady.join();
+                            } finally { buffer.destroy(); }
+                        }
+                    } catch (RuntimeException | LinkageError ignored) {
+                        // The selected plugin reports any initialization failure normally.
+                    }
+                }, "KernelN64 graphics startup");
+                graphics.setDaemon(true);
+                graphics.start();
+            }
         }
 
 		// Plugins

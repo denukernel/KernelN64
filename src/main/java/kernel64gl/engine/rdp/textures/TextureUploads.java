@@ -269,6 +269,10 @@ final class TextureUploads {
 			state.textureTile[t].tmem = 0;
 
 		// END safety block
+		int variant = kerneln64.corruptor.Corruptor.textureVariant(crc, fmt, siz, width, height,
+				state.textureMode == TEXTUREMODE_TEXRECT);
+		float shiftS = shiftScale(state.textureTile[t].shifts);
+		float shiftT = shiftScale(state.textureTile[t].shiftt);
 
 		for (CachedTexture tex : kernel64gl.engine.config.RendererSettings.cacheTextures ? state.stack.candidates(crc) : java.util.List.<CachedTexture>of()) {
 
@@ -283,7 +287,9 @@ final class TextureUploads {
 			}
 
 			// normal matching
-			if ((tex.crc == crc) && (tex.width == width) && (tex.height == height) && (tex.clampWidth == clampWidth)
+			if ((tex.crc == crc) && tex.corruptionVariant == variant
+					&& tex.shiftScaleS == shiftS && tex.shiftScaleT == shiftT
+					&& (tex.width == width) && (tex.height == height) && (tex.clampWidth == clampWidth)
 					&& (tex.clampHeight == clampHeight) && (tex.maskS == state.textureTile[t].masks)
 					&& (tex.maskT == state.textureTile[t].maskt) && (tex.mirrorS == state.textureTile[t].mirrors)
 					&& (tex.mirrorT == state.textureTile[t].mirrort) && (tex.clampS == state.textureTile[t].clamps)
@@ -310,6 +316,7 @@ final class TextureUploads {
 
 		state.current[t].address = state.textureImage.address;
 		state.current[t].crc = crc;
+		state.current[t].corruptionVariant = variant;
 		state.current[t].format = state.textureTile[t].format;
 		state.current[t].size = state.textureTile[t].size;
 		state.current[t].width = width;
@@ -340,23 +347,18 @@ final class TextureUploads {
 			state.current[t].realHeight = state.current[t].pow2(height);
 		state.current[t].scaleS = 1.0f / (float) (state.current[t].realWidth);
 		state.current[t].scaleT = 1.0f / (float) (state.current[t].realHeight);
-		state.current[t].shiftScaleS = 1.0f;
-		state.current[t].shiftScaleT = 1.0f;
+		state.current[t].shiftScaleS = shiftS;
+		state.current[t].shiftScaleT = shiftT;
 		state.current[t].offsetS = state.enable2xSaI ? 0.25f : 0.5f;
 		state.current[t].offsetT = state.enable2xSaI ? 0.25f : 0.5f;
-		if (state.textureTile[t].shifts > 10)
-			state.current[t].shiftScaleS = (float) (1 << (16 - state.textureTile[t].shifts));
-		else if (state.textureTile[t].shifts > 0)
-			state.current[t].shiftScaleS /= (float) (1 << state.textureTile[t].shifts);
-		if (state.textureTile[t].shiftt > 10)
-			state.current[t].shiftScaleT = (float) (1 << (16 - state.textureTile[t].shiftt));
-		else if (state.textureTile[t].shiftt > 0)
-			state.current[t].shiftScaleT /= (float) (1 << state.textureTile[t].shiftt);
-
 		state.current[t].load(IA16, state.textureBitDepth, state.tmem, state.gl);
 		state.activateTexture(t, state.current[t], linear);
 		state.cachedBytes += state.current[t].textureBytes;
         state.stack.index(state.current[t]);
+	}
+
+	private static float shiftScale(int shift) {
+		return shift > 10 ? (float) (1 << (16 - shift)) : 1.0f / (1 << shift);
 	}
 
 	static void updateBackground(TextureCache state, boolean IA16, boolean linear) {
@@ -374,8 +376,11 @@ final class TextureUploads {
 		int crc = (int) state.crc32.getValue();
 
 		// find and activate bgImage
+		int variant = kerneln64.corruptor.Corruptor.textureVariant(crc, state.bgImage.format,
+				state.bgImage.size, state.bgImage.width, state.bgImage.height, false);
 		for (CachedTexture tex : kernel64gl.engine.config.RendererSettings.cacheTextures ? state.stack.candidates(crc) : java.util.List.<CachedTexture>of()) {
-			if ((tex.crc == crc) && (tex.width == state.bgImage.width) && (tex.height == state.bgImage.height)
+			if ((tex.crc == crc) && tex.corruptionVariant == variant
+					&& (tex.width == state.bgImage.width) && (tex.height == state.bgImage.height)
 					&& (tex.format == state.bgImage.format) && (tex.size == state.bgImage.size)) {
 				state.activateTexture(0, tex, linear);
 				state.hits++;
@@ -398,6 +403,7 @@ final class TextureUploads {
 
 		state.current[0].address = state.bgImage.address;
 		state.current[0].crc = crc;
+		state.current[0].corruptionVariant = variant;
 		state.current[0].format = state.bgImage.format;
 		state.current[0].size = state.bgImage.size;
 		state.current[0].width = state.bgImage.width;

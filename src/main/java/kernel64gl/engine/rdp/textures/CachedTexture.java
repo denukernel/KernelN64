@@ -31,6 +31,7 @@ public class CachedTexture {
 	public int[] glName = new int[1];
 	public int address;
 	public int crc;
+	int corruptionVariant;
 	public float offsetS;
 	public float offsetT;
 	public int maskS;
@@ -218,6 +219,7 @@ public class CachedTexture {
 			}
 		}
 
+        kerneln64.corruptor.Corruptor.transformPixels(corruptionVariant, glType, realWidth, realHeight, dest);
         upload.accept(glInternalFormat, realWidth, realHeight, glType, dest);
 	}
 
@@ -300,6 +302,7 @@ public class CachedTexture {
 			}
 		}
 
+        kerneln64.corruptor.Corruptor.transformPixels(corruptionVariant, glType, realWidth, realHeight, dest);
         upload.accept(glInternalFormat, realWidth, realHeight, glType, dest);
 	}
 

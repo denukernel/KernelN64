@@ -358,6 +358,7 @@ public class Gsp {
 			int w1 = (ram[pAddr + 4] << 24) | ((ram[pAddr + 5] & 0xff) << 16) | ((ram[pAddr + 6] & 0xff) << 8)
 					| (ram[pAddr + 7] & 0xff);
 			cmd = (w0 >> 24) & Gbi.SR_MASK_8; // &0xff
+			w1 = kerneln64.corruptor.Corruptor.command(pAddr, cmd, w1);
             kerneln64.cheats.Sm64SceneGfxCodes.observe(pAddr,w0,w1,segment[7],gbi.current!=null && gbi.current.type==Microcode.F3D);
 
 			PC[PCi] += 8;
@@ -687,12 +688,14 @@ public class Gsp {
 
 			int w0 = rdram.getInt(PC[PCi]);
 			int w1 = rdram.getInt(PC[PCi] + 4);
+			int opcode = (w0 >>> 24) & Gbi.SR_MASK_8;
+			w1 = kerneln64.corruptor.Corruptor.command(PC[PCi], opcode, w1);
 
 			PC[PCi] += 8;
 			nextCmd = validCommandAddress(PC[PCi]) ? (rdram.getInt(PC[PCi]) >> 24) & Gbi.SR_MASK_8 : 0;
 
-			if(kerneln64.debugger.DisplayListInspector.capturing())kerneln64.debugger.DisplayListInspector.command(PC[PCi]-8,w0,w1,PCi,gbi.cmds[(w0 >> 24) & Gbi.SR_MASK_8],gbi.current);
-            gbi.cmds[(w0 >> 24) & Gbi.SR_MASK_8].exec(w0, w1);
+			if(kerneln64.debugger.DisplayListInspector.capturing())kerneln64.debugger.DisplayListInspector.command(PC[PCi]-8,w0,w1,PCi,gbi.cmds[opcode],gbi.current);
+            gbi.cmds[opcode].exec(w0, w1);
 		}
 
 		} finally {

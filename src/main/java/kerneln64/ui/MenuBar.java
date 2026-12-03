@@ -292,6 +292,9 @@ public class MenuBar extends JMenuBar {
         JMenuItem lua = new JMenuItem("Lua Scripting...");
         lua.addActionListener(e -> kerneln64.scripting.LuaConsoleDialog.showConsole());
         tools.add(lua);
+        JMenuItem corruptor = new JMenuItem("KernelN64 Corruptor...");
+        corruptor.addActionListener(e -> CorruptorDialog.showTool());
+        tools.add(corruptor);
         JMenuItem cheats = new JMenuItem("GameShark Codes...");
         cheatCodes=cheats;
         cheats.addActionListener(e -> editCheats());
