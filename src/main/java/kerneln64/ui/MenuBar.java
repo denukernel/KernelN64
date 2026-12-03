@@ -49,7 +49,29 @@ public class MenuBar extends JMenuBar {
         add(createHelpMenu());
 
         add(Box.createHorizontalGlue()); 
+        setVisible(!kerneln64.scripting.LuaConsoleDialog.isStreamerMode());
         refreshEmulationControls();
+    }
+
+    boolean activateAccelerator(KeyStroke key) {
+        for (Component component : getComponents()) {
+            if (component instanceof JMenu menu && activateAccelerator(menu, key)) return true;
+        }
+        return false;
+    }
+
+    private static boolean activateAccelerator(JMenu menu, KeyStroke key) {
+        if (!menu.isEnabled()) return false;
+        for (Component component : menu.getMenuComponents()) {
+            if (!(component instanceof JMenuItem item) || !item.isEnabled() || !item.isVisible()) continue;
+            if (item instanceof JMenu submenu) {
+                if (activateAccelerator(submenu, key)) return true;
+            } else if (key.equals(item.getAccelerator())) {
+                item.doClick(0);
+                return true;
+            }
+        }
+        return false;
     }
 
     private JMenu createHelpMenu() {
@@ -197,11 +219,8 @@ public class MenuBar extends JMenuBar {
         settings.add(Appearance.createMenu());
         JCheckBoxMenuItem streamer = new JCheckBoxMenuItem("Streamer Mode",
                 kerneln64.scripting.LuaConsoleDialog.isStreamerMode());
-        streamer.setToolTipText("Exclude Lua windows from Windows screen capture.");
-        streamer.addActionListener(e -> {
-            kerneln64.scripting.LuaConsoleDialog.setStreamerMode(streamer.isSelected());
-            Main.saveConfig();
-        });
+        streamer.setToolTipText("Hide the title and menu bars and exclude Lua windows from capture. Ctrl+Shift+F12 toggles Streamer Mode.");
+        streamer.addActionListener(e -> MainWindowVisibility.toggleStreamerMode());
         settings.add(streamer);
         JMenuItem wipe=new JMenuItem("Wipe All Savestates...");
         wipe.addActionListener(e->StateDeletionActions.choose(this,true,false,()->{if(stateSlots!=null)stateSlots.refresh();}));
@@ -224,6 +243,7 @@ public class MenuBar extends JMenuBar {
         cores.addSeparator(); cores.add(restartNote); settings.add(cores);
         settings.addMenuListener(new javax.swing.event.MenuListener() {
             public void menuSelected(javax.swing.event.MenuEvent e) {
+                streamer.setSelected(kerneln64.scripting.LuaConsoleDialog.isStreamerMode());
                 inactive.setSelected(CoreOptions.pauseWhenInactive);
                 interpreter.setSelected(!Main.CacheInstructions); cached.setSelected(Main.CacheInstructions);
             }

@@ -37,6 +37,7 @@ public final class NativeD3D11 {
     }
     public static native long create(Canvas canvas, int width, int height, boolean warp);
     public static native int setWindowCaptureExcluded(Window window, boolean excluded);
+    public static native int setWindowCaptionVisible(Window window, boolean visible);
     public static native int samples(long device);
     public static native void selectDepth(long device, int address);
     public static native void resetTargets(long device);

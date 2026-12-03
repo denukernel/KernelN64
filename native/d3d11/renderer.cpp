@@ -15,31 +15,53 @@
 #include <cstring>
 using Microsoft::WRL::ComPtr;
 
-extern "C" JNIEXPORT jint JNICALL Java_d3d11_NativeD3D11_setWindowCaptureExcluded(
-        JNIEnv* env, jclass, jobject window, jboolean excluded) {
+static HWND awtWindowHandle(JNIEnv* env, jobject window) {
     JAWT awt{};
     awt.version = JAWT_VERSION_1_4;
-    if (!JAWT_GetAWT(env, &awt)) return ERROR_NOT_SUPPORTED;
+    if (!JAWT_GetAWT(env, &awt)) return nullptr;
     JAWT_DrawingSurface* surface = awt.GetDrawingSurface(env, window);
-    if (!surface) return ERROR_INVALID_WINDOW_HANDLE;
+    if (!surface) return nullptr;
 
-    DWORD result = ERROR_INVALID_WINDOW_HANDLE;
+    HWND hwnd = nullptr;
     if (!(surface->Lock(surface) & JAWT_LOCK_ERROR)) {
         JAWT_DrawingSurfaceInfo* info = surface->GetDrawingSurfaceInfo(surface);
         if (info) {
             auto* platform = static_cast<JAWT_Win32DrawingSurfaceInfo*>(info->platformInfo);
-            if (platform && SetWindowDisplayAffinity(platform->hwnd,
-                    excluded ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE)) {
-                result = ERROR_SUCCESS;
-            } else if (platform) {
-                result = GetLastError();
-            }
+            if (platform) hwnd = platform->hwnd;
             surface->FreeDrawingSurfaceInfo(info);
         }
         surface->Unlock(surface);
     }
     awt.FreeDrawingSurface(surface);
-    return static_cast<jint>(result);
+    return hwnd;
+}
+
+extern "C" JNIEXPORT jint JNICALL Java_d3d11_NativeD3D11_setWindowCaptureExcluded(
+        JNIEnv* env, jclass, jobject window, jboolean excluded) {
+    HWND hwnd = awtWindowHandle(env, window);
+    if (!hwnd) return ERROR_INVALID_WINDOW_HANDLE;
+    if (SetWindowDisplayAffinity(hwnd, excluded ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE)) return ERROR_SUCCESS;
+    return static_cast<jint>(GetLastError());
+}
+
+extern "C" JNIEXPORT jint JNICALL Java_d3d11_NativeD3D11_setWindowCaptionVisible(
+        JNIEnv* env, jclass, jobject window, jboolean visible) {
+    HWND hwnd = awtWindowHandle(env, window);
+    if (!hwnd) return ERROR_INVALID_WINDOW_HANDLE;
+    LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
+    LONG_PTR updated = visible ? style | WS_CAPTION : style & ~static_cast<LONG_PTR>(WS_CAPTION);
+    if (style == updated) return ERROR_SUCCESS;
+
+    SetLastError(ERROR_SUCCESS);
+    if (!SetWindowLongPtr(hwnd, GWL_STYLE, updated)) {
+        DWORD error = GetLastError();
+        if (error != ERROR_SUCCESS) return static_cast<jint>(error);
+    }
+    if (!SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)) {
+        return static_cast<jint>(GetLastError());
+    }
+    return ERROR_SUCCESS;
 }
 
 static void check(HRESULT result, const char* operation) {

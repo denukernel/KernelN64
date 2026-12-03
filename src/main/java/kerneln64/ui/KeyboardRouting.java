@@ -14,10 +14,19 @@ public final class KeyboardRouting {
     static void install() {
         if(installed)return;
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(KeyboardRouting::dispatch);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(KeyboardRouting::dispatchHiddenMenu);
         installed=true;
     }
     public static boolean dispatch(KeyEvent event) {
         Component source=event.getComponent();
+        if (Main.hMainWindow != null && (source == Main.hMainWindow
+                || SwingUtilities.getWindowAncestor(source) == Main.hMainWindow)
+                && event.getKeyCode() == KeyEvent.VK_F12
+                && event.getModifiersEx() == (InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)) {
+            if (event.getID() == KeyEvent.KEY_RELEASED) MainWindowVisibility.toggleStreamerMode();
+            event.consume();
+            return true;
+        }
         if(Main.cpu==null || !Main.cpu.running || Main.hMainWindow==null || Main.pif==null
                 || !gameSurface(source)
                 || (source!=Main.hMainWindow && SwingUtilities.getWindowAncestor(source)!=Main.hMainWindow)
@@ -43,6 +52,14 @@ public final class KeyboardRouting {
             else if(event.getID()==KeyEvent.KEY_RELEASED)keyboard.wmKeyUp(event.getKeyCode(),event.getKeyLocation());
         }
         event.consume();return true;
+    }
+
+    private static boolean dispatchHiddenMenu(KeyEvent event) {
+        JFrame window = Main.hMainWindow;
+        if (window == null || !window.isActive()
+                || !(window.getJMenuBar() instanceof MenuBar menu) || menu.isVisible()
+                || event.getID() != KeyEvent.KEY_PRESSED) return false;
+        return menu.activateAccelerator(KeyStroke.getKeyStrokeForEvent(event));
     }
     private static boolean gameSurface(Component source) {
         if(source instanceof Canvas || source==Main.hMainWindow || PausedFrame.isGamePreview(source))return true;
