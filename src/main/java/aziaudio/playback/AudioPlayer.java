@@ -2,6 +2,7 @@ package aziaudio.playback;
 
 import aziaudio.NativeAudio;
 import aziaudio.config.AziAudioSettings;
+import java.util.concurrent.TimeUnit;
 import javax.sound.sampled.SourceDataLine;
 
 /** Host playback worker; synchronizes on AudioCode, which owns all saved ring/DMA state. */
@@ -18,6 +19,7 @@ final class AudioPlayer implements Runnable {
         int MAX_SAMPLES = AudioCode.MAX_SIZE / 2;
         boolean outputSuppressed = false;
         boolean wasPaused = false;
+        long nextOutputRetry = System.nanoTime();
         while (audio.running) {
             if (kerneln64.Main.cpu != null && kerneln64.Main.cpu.isPaused()) {
                 if (!wasPaused) audio.flushOutput();
@@ -30,11 +32,6 @@ final class AudioPlayer implements Runnable {
                     sleep(5);
                     continue;
                 }
-            if (audio.line == null) {
-                sleep(1);
-                continue;
-            }
-
             boolean suppressOutput = !kerneln64.Main.UseAudio
                     || (AziAudioSettings.muteFastForward && kerneln64.Main.SpeedMultiplier > 1);
             if (suppressOutput != outputSuppressed) {
@@ -42,6 +39,11 @@ final class AudioPlayer implements Runnable {
                 // silent buffers. Flush across transitions to avoid stale audio.
                 audio.flushOutput();
                 outputSuppressed = suppressOutput;
+            }
+            long now = System.nanoTime();
+            if (!suppressOutput && audio.line == null && now - nextOutputRetry >= 0) {
+                nextOutputRetry = now + TimeUnit.SECONDS.toNanos(1);
+                audio.openOutput(false);
             }
 
             int chunk = 0;
@@ -151,9 +153,17 @@ final class AudioPlayer implements Runnable {
             }
 
             if (chunk > 0 && tempBuf != null && !suppressOutput) {
-                    AziAudioSettings.processOutput(tempBuf, chunk);
                 SourceDataLine output = audio.line;
-                    if (audio.running && output != null && output.isOpen()) output.write(tempBuf, 0, chunk);
+                if (audio.running && output != null) {
+                    AziAudioSettings.processOutput(tempBuf, chunk);
+                    try {
+                        if (output.isOpen()) output.write(tempBuf, 0, chunk);
+                        else audio.discardOutput(output);
+                    } catch (RuntimeException error) {
+                        if (audio.running) System.err.println("Audio output interrupted, reopening: " + error);
+                        audio.discardOutput(output);
+                    }
+                }
             } else if (chunk == 0) {
                 sleep(1);
             }

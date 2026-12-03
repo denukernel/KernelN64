@@ -17,9 +17,8 @@ public class AudioCode {
 	static final int MAX_SIZE = 48000 * 2 * 2;
 	static final int OUTPUT_SAMPLE_RATE = 44100;
 
-	private AudioFormat format;
-	SourceDataLine line;
-	private FloatControl volumeControl;
+	volatile SourceDataLine line;
+	private volatile FloatControl volumeControl;
 
 	private int[] aiRegisters;
 	private int[] miRegisters;
@@ -76,46 +75,58 @@ public class AudioCode {
 		}
 	}
 
-	private void openLine(int rate) {
-		try {
-			if (line != null && line.isOpen()) {
-				if (format != null && format.getSampleRate() == rate) {
-					return;
-				}
-				line.close();
-			}
+    void openOutput(boolean reportFailure) {
+        if (!running || line != null) return;
+        AudioFormat format = new AudioFormat(OUTPUT_SAMPLE_RATE, 16, 2, true, false);
+        DataLine.Info info = new DataLine.Info(SourceDataLine.class, format);
+        SourceDataLine candidate = null;
+        try {
+            candidate = (SourceDataLine) AudioSystem.getLine(info);
+            candidate.open(format, 16384);
+            FloatControl gain = candidate.isControlSupported(FloatControl.Type.MASTER_GAIN)
+                ? (FloatControl) candidate.getControl(FloatControl.Type.MASTER_GAIN) : null;
+            setUnityGain(gain);
+            candidate.start();
+            synchronized (this) {
+                if (running && line == null) {
+                    volumeControl = gain;
+                    line = candidate;
+                    candidate = null;
+                }
+            }
+        } catch (LineUnavailableException | RuntimeException error) {
+            if (reportFailure) System.err.println("Audio output unavailable: " + error);
+        } finally {
+            if (candidate != null) closeOutput(candidate);
+        }
+    }
 
-			// Little Endian for PC compatibility
-			format = new AudioFormat(rate, 16, 2, true, false);
-			DataLine.Info info = new DataLine.Info(SourceDataLine.class, format);
+    private static void closeOutput(SourceDataLine output) {
+        try {
+            output.close();
+        } catch (RuntimeException error) {
+            System.err.println("Could not close audio output: " + error);
+        }
+    }
 
-			if (!AudioSystem.isLineSupported(info)) {
-				System.err.println("Audio Format not supported: " + format);
-				return;
-			}
-
-			line = (SourceDataLine) AudioSystem.getLine(info);
-			line.open(format, 16384);
-			
-			if (line.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
-				volumeControl = (FloatControl) line.getControl(FloatControl.Type.MASTER_GAIN);
-				setVolume(AziAudioSettings.mute ? 0 : AziAudioSettings.volume);
-			}
-			
-			line.start();
-		} catch (Exception e) {
-			e.printStackTrace();
-		}
-	}
+    void discardOutput(SourceDataLine output) {
+        synchronized (this) {
+            if (line != output) return;
+            line = null;
+            volumeControl = null;
+        }
+        closeOutput(output);
+    }
 	
 	public void setVolume(int value) {
-		if (volumeControl == null) return;
-		
         // Gain and mute are applied to PCM for devices without MASTER_GAIN too.
-        float dB = Math.max(volumeControl.getMinimum(), Math.min(volumeControl.getMaximum(), 0f));
-
-		volumeControl.setValue(dB);
+        setUnityGain(volumeControl);
 	}
+
+    private static void setUnityGain(FloatControl control) {
+        if (control != null)
+            control.setValue(Math.max(control.getMinimum(), Math.min(control.getMaximum(), 0f)));
+    }
 
 	public boolean Initialize(AudioPlugin.AudioInfo info) {
 		aiRegisters = info.aiRegisters;
@@ -140,7 +151,7 @@ public class AudioCode {
 		
 		updateSettings();
 
-		openLine(OUTPUT_SAMPLE_RATE);
+		openOutput(true);
 
 		if ((USE_NATIVE && NativeAudio.isLoaded())) {
 			NativeAudio.init(MAX_SIZE);
@@ -152,23 +163,17 @@ public class AudioCode {
 	}
 
 	public void DeInitialize() {
-		running = false;
-		if (line != null) {
-			try {
-				line.stop();
-				line.flush();
-				line.close();
-			} catch (Exception e) {
-				e.printStackTrace();
-			}
-		}
+        SourceDataLine output;
+        synchronized (this) {
+            running = false;
+            output = line;
+        }
+        if (output != null) discardOutput(output);
 		if (playerTask != null) {
             try { playerTask.get(2, java.util.concurrent.TimeUnit.SECONDS); }
             catch (Exception e) { throw new IllegalStateException("Audio worker did not stop", e); }
             playerTask = null;
         }
-        line = null;
-        volumeControl = null;
 	}
 
 	public void SetFrequency(int rate) {
@@ -189,9 +194,6 @@ public class AudioCode {
 			m_MaxBufferSize = 4096;
 		}
 
-		synchronized (this) {
-			openLine(OUTPUT_SAMPLE_RATE);
-		}
 	}
 
 	void bufferAudio() {
@@ -262,7 +264,7 @@ public class AudioCode {
 		byte[] start = new byte[length];
 		data.duplicate().clear().position(offset).get(start);
 
-        if (!running || line == null) {
+        if (!running) {
             if (aiRegisters != null) aiRegisters[AudioPlugin.AI_STATUS_REG] = 0;
             if (miRegisters != null && checkInterrupts != null) {
                 miRegisters[MI_INTR_REG] |= MI_INTR_AI;
@@ -317,7 +319,13 @@ public class AudioCode {
 	}
 
     public void flushOutput() {
-        if (line != null && line.isOpen()) line.flush();
+        SourceDataLine output = line;
+        if (output == null) return;
+        try {
+            if (output.isOpen()) output.flush();
+        } catch (RuntimeException error) {
+            discardOutput(output);
+        }
     }
 
 	void StartAudio() {

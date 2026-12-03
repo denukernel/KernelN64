@@ -12,6 +12,7 @@ public final class FrameInterpolation {
     private static final int SCALE = 6;
     private static final int BLOCK = 8;
     private static final int SEARCH = 3;
+    private static final int COLOR_TOLERANCE = 18;
     private static final int MAX_PIXELS = 1920 * 1080;
     private BufferedImage older, latest;
     private ByteBuffer pixels;
@@ -113,15 +114,28 @@ public final class FrameInterpolation {
         int tileSize = BLOCK * SCALE;
         for (int y = 0; y < height; y++) {
             int tile = (y / tileSize) * columns;
+            int row = y * width;
             for (int x = 0; x < width; x++) {
                 int index = tile + x / tileSize;
-                int left = first[clamp(y - dy[index], height) * width + clamp(x - dx[index], width)];
-                int right = second[clamp(y + dy[index], height) * width + clamp(x + dx[index], width)];
-                result[y * width + x] = ((left & 0xfefefe) + (right & 0xfefefe)) >>> 1
-                    | (left & right & 0x010101);
+                int horizontal = dx[index], vertical = dy[index];
+                int pixel = second[row + x];
+                if ((horizontal | vertical) != 0) {
+                    int left = first[clamp(y - vertical, height) * width + clamp(x - horizontal, width)];
+                    int right = second[clamp(y + vertical, height) * width + clamp(x + horizontal, width)];
+                    // Disagreement at a moving edge means one source may be occluded.
+                    // Keep the current frame there so old and new silhouettes never mix.
+                    if (colorsAgree(left, right)) pixel = right;
+                }
+                result[row + x] = pixel;
             }
         }
         return image;
+    }
+
+    private static boolean colorsAgree(int first, int second) {
+        return Math.abs((first >> 16 & 255) - (second >> 16 & 255)) <= COLOR_TOLERANCE
+            && Math.abs((first >> 8 & 255) - (second >> 8 & 255)) <= COLOR_TOLERANCE
+            && Math.abs((first & 255) - (second & 255)) <= COLOR_TOLERANCE;
     }
 
     private static int[] luma(int[] pixels, int width, int height, int smallWidth, int smallHeight) {

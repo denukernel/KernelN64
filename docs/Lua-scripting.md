@@ -187,7 +187,8 @@ generates a motion-compensated image on the idle video interrupt after each
 pair of rendered frames, adding one native frame of presentation latency.
 the emulated cpu, input polling and game updates keep their original timing.
 interpolation is suspended during fast-forward and for output sizes above
-2,073,600 pixels. motion artifacts around occlusion or quick cuts are possible.
+2,073,600 pixels. around newly revealed objects and unreliable motion matches,
+the renderer uses pixels from the current frame to avoid translucent outlines.
 
 ## memory
 
