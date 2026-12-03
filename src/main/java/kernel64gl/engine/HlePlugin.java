@@ -190,6 +190,10 @@ public class HlePlugin implements GfxPlugin {
     }
     
     public void romOpen() {
+        romOpen(false);
+    }
+
+    protected void romOpen(boolean preserveWindowSize) {
         if (DEBUG) System.out.println("GFX Plugin (" + name + ") romOpen.");
         OpenGl.uc_start = OpenGl.uc_dstart = 0;
         RDRAMSize = RDRAM.capacity();
@@ -202,7 +206,7 @@ public class HlePlugin implements GfxPlugin {
         // constructor. I8/IA16 need automatic format selection for alpha textures.
         OpenGl.config();
 
-        OpenGl.OGL_Start();
+        OpenGl.OGL_Start(preserveWindowSize);
         
         OpenGlGdp.OGL_ResizeWindow();
         if (DEBUG) Debug.OpenDebugDlg();

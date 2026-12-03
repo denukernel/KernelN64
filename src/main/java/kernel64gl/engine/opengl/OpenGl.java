@@ -218,11 +218,11 @@ public class OpenGl {
     }
 
 	// called by HlePlugin
-	public static boolean OGL_Start() {
+	public static boolean OGL_Start(boolean preserveWindowSize) {
         NativeLibraries.install();
-        onEdt(OpenGl::createWindow);return true;
+        onEdt(() -> createWindow(preserveWindowSize));return true;
     }
-    private static void createWindow() {
+    private static void createWindow(boolean preserveWindowSize) {
 		int displayWidth = RendererSettings.windowWidth;
 		int displayHeight = RendererSettings.windowHeight;
 
@@ -248,7 +248,8 @@ public class OpenGl {
         window.setResizable(!RendererSettings.lockWindow);
         window.setAlwaysOnTop(RendererSettings.alwaysOnTop);
 
-		window.pack();
+        if (preserveWindowSize) window.validate();
+        else window.pack();
 
 		while (!canvas.isDisplayable()) {
 			try {

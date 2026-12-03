@@ -70,6 +70,14 @@ final class LuaOverlay {
     private static JWindow window;
     private static Timer timer;
     private static View view;
+    private static boolean allowedOnScreen;
+
+    static void updateVisibility() {
+        if (window != null) {
+            allowedOnScreen = LuaConsoleDialog.applyCaptureAffinity(window) || !LuaConsoleDialog.isStreamerMode();
+            refresh();
+        }
+    }
 
     private static void startDisplay() {
         if (timer == null) timer = new Timer(16, event -> refresh());
@@ -116,6 +124,14 @@ final class LuaOverlay {
         Point origin = surface.getLocationOnScreen();
         Rectangle bounds = new Rectangle(origin.x, origin.y, surface.getWidth(), surface.getHeight());
         if (!window.getBounds().equals(bounds)) window.setBounds(bounds);
+        if (!window.isDisplayable()) {
+            window.addNotify();
+            allowedOnScreen = !LuaConsoleDialog.isStreamerMode() || LuaConsoleDialog.applyCaptureAffinity(window);
+        }
+        if (!allowedOnScreen) {
+            if (window.isVisible()) window.setVisible(false);
+            return;
+        }
         if (!view.drawings.equals(visible)) {
             view.drawings = visible;
             view.repaint();

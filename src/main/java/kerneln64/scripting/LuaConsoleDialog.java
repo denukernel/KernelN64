@@ -13,6 +13,7 @@ import javax.swing.table.AbstractTableModel;
 
 /** Modeless multi-script workspace. Runtime execution stays on the CPU thread. */
 public final class LuaConsoleDialog extends JDialog {
+    private static final String STREAMER_MODE = "streamer.mode";
     private static LuaConsoleDialog current;
     private static List<Document> remembered=new ArrayList<>();
     private static final class Document {
@@ -35,7 +36,50 @@ public final class LuaConsoleDialog extends JDialog {
     private Path groupFile;
     private boolean loading;
     private final javax.swing.Timer timer;
-    public static void showConsole(){if(current==null||!current.isDisplayable())current=new LuaConsoleDialog();current.setVisible(true);current.toFront();}
+    public static boolean isStreamerMode() {
+        return Boolean.parseBoolean(Main.config.getProperty(STREAMER_MODE, "false"));
+    }
+
+    public static void setStreamerMode(boolean enabled) {
+        Main.config.setProperty(STREAMER_MODE, Boolean.toString(enabled));
+        if (current != null && current.isDisplayable()) {
+            if (!current.updateCaptureAffinity() && enabled) {
+                current.setVisible(false);
+                current.timer.stop();
+            }
+        }
+        LuaOverlay.updateVisibility();
+    }
+
+    public static void showConsole() {
+        if (current == null || !current.isDisplayable()) current = new LuaConsoleDialog();
+        if (isStreamerMode() && !current.updateCaptureAffinity()) {
+            JOptionPane.showMessageDialog(Main.hMainWindow,
+                    "Windows could not exclude the Lua window from screen capture.",
+                    "Streamer Mode", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        current.timer.start();
+        current.setVisible(true);
+        current.toFront();
+    }
+
+    static boolean applyCaptureAffinity(Window window) {
+        try {
+            d3d11.NativeD3D11.load();
+            int result = d3d11.NativeD3D11.setWindowCaptureExcluded(window, isStreamerMode());
+            if (result == 0) return true;
+            System.err.println("Cannot update Lua window capture affinity (Windows error " + result + ").");
+        } catch (LinkageError error) {
+            System.err.println("Cannot update Lua window capture affinity: " + error.getMessage());
+        }
+        return false;
+    }
+
+    private boolean updateCaptureAffinity() {
+        if (!isDisplayable()) addNotify();
+        return applyCaptureAffinity(this);
+    }
     private LuaConsoleDialog(){
         super(Main.hMainWindow,"KernelN64 Lua Scripting",false);setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         editor.setFont(new Font(Font.MONOSPACED,Font.PLAIN,13));output.setFont(editor.getFont());errors.setFont(editor.getFont());output.setEditable(false);errors.setEditable(false);
@@ -77,7 +121,7 @@ public final class LuaConsoleDialog extends JDialog {
         JScrollPane sidebar=new JScrollPane(list);sidebar.setPreferredSize(new Dimension(250,450));
         JSplitPane split=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,sidebar,editSplit);split.setResizeWeight(.23);
         add(split,BorderLayout.CENTER);add(state,BorderLayout.SOUTH);
-        timer=new javax.swing.Timer(200,e->refresh());timer.start();list.setSelectedIndex(0);refresh();
+        timer=new javax.swing.Timer(200,e->refresh());list.setSelectedIndex(0);refresh();
         setSize(1080,690);setLocationRelativeTo(Main.hMainWindow);
     }
     private void button(JPanel row,String text,Runnable action){JButton b=new JButton(text);b.addActionListener(e->{try{action.run();}catch(Exception error){failure(error);}});row.add(b);}
@@ -136,7 +180,37 @@ public final class LuaConsoleDialog extends JDialog {
     }
     private static String statusLabel(String value){return value.isEmpty()?value:Character.toUpperCase(value.charAt(0))+value.substring(1);}
     private static void text(JTextArea area,String value){if(!area.getText().equals(value)){area.setText(value);area.setCaretPosition(area.getDocument().getLength());}}
-    private JFileChooser chooser(Path path,String description,String extension){JFileChooser chooser=new JFileChooser(path==null?Path.of("lua/examples").toFile():path.toAbsolutePath().getParent().toFile());chooser.setFileFilter(new FileNameExtensionFilter(description,extension));return chooser;}
+    private JFileChooser chooser(Path path,String description,String extension){JFileChooser chooser=protectedChooser(path==null?Path.of("lua/examples"):path.toAbsolutePath().getParent());chooser.setFileFilter(new FileNameExtensionFilter(description,extension));return chooser;}
+
+    private JFileChooser protectedChooser(Path directory) {
+        return new JFileChooser(directory.toFile()) {
+            @Override protected JDialog createDialog(Component parent) {
+                JDialog dialog = super.createDialog(parent);
+                if (isStreamerMode() && !applyCaptureAffinity(dialog)) {
+                    dialog.dispose();
+                    throw new IllegalStateException("Windows could not exclude the Lua file chooser from screen capture.");
+                }
+                return dialog;
+            }
+        };
+    }
+
+    private Object showPrompt(Object message, String title, int type, int options) {
+        JOptionPane pane = new JOptionPane(message, type, options);
+        JDialog dialog = pane.createDialog(this, title);
+        try {
+            if (!isStreamerMode() || applyCaptureAffinity(dialog)) {
+                dialog.setVisible(true);
+                return pane.getValue();
+            }
+            JOptionPane.showMessageDialog(Main.hMainWindow,
+                    "Windows could not exclude the Lua dialog from screen capture.",
+                    "Streamer Mode", JOptionPane.WARNING_MESSAGE);
+            return null;
+        } finally {
+            dialog.dispose();
+        }
+    }
     private static String readScript(Path path)throws java.io.IOException{
         if(Files.size(path)>1048576)throw new java.io.IOException("Script file is too large");String text=Files.readString(path);if(text.startsWith("\uFEFF"))text=text.substring(1);
         if(text.length()>LuaScripts.MAX_SOURCE)throw new java.io.IOException("Script is too large");return text;
@@ -149,8 +223,9 @@ public final class LuaConsoleDialog extends JDialog {
         Path file = picker.getSelectedFile().toPath();
         if (save && !file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".k64movie"))
             file = file.resolveSibling(file.getFileName() + ".k64movie");
-        if (save && Files.exists(file) && JOptionPane.showConfirmDialog(this,
-                "Replace the existing replay?", "Export Replay", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+        if (save && Files.exists(file) && !Objects.equals(showPrompt(
+                "Replace the existing replay?", "Export Replay", JOptionPane.QUESTION_MESSAGE,
+                JOptionPane.YES_NO_OPTION), JOptionPane.YES_OPTION)) return;
         reportFailure(LuaScripts.movieFile(selected.id, file, save));
     }
 
@@ -164,12 +239,12 @@ public final class LuaConsoleDialog extends JDialog {
         }catch(Exception error){failure(error);}
     }
     private void openModFolder(){
-        JFileChooser folders = new JFileChooser(Path.of("lua").toFile());
+        JFileChooser folders = protectedChooser(Path.of("lua"));
         folders.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         folders.setDialogTitle("Choose Lua Mod Folder");
         if (folders.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
         Path root = folders.getSelectedFile().toPath().toAbsolutePath();
-        JFileChooser entries = new JFileChooser(root.toFile());
+        JFileChooser entries = protectedChooser(root);
         entries.setFileFilter(new FileNameExtensionFilter("Lua entry scripts (*.lua)", "lua"));
         entries.setDialogTitle("Choose Lua Mod Entry Script");
         if (Files.isRegularFile(root.resolve("actor.lua"))) entries.setSelectedFile(root.resolve("actor.lua").toFile());
@@ -183,7 +258,7 @@ public final class LuaConsoleDialog extends JDialog {
             add(doc);
         } catch (Exception error) { failure(error); }
     }
-    private boolean replace(Path path){return !Files.exists(path)||JOptionPane.showConfirmDialog(this,"Replace "+path.getFileName()+"?","Save",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION;}
+    private boolean replace(Path path){return !Files.exists(path)||Objects.equals(showPrompt("Replace "+path.getFileName()+"?","Save",JOptionPane.QUESTION_MESSAGE,JOptionPane.YES_NO_OPTION),JOptionPane.YES_OPTION);}
     private static Path suffix(Path path,String extension){return path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(extension)?path:path.resolveSibling(path.getFileName()+extension);}
     private void saveScript(){
         if(selected==null)return;JFileChooser chooser=chooser(selected.file,"Lua scripts (*.lua)","lua");
@@ -205,7 +280,7 @@ public final class LuaConsoleDialog extends JDialog {
             groupFile=path;list.setSelectedIndex(0);if(run)runAll();
         }catch(Exception error){failure(error);}
     }
-    private void help(){JOptionPane.showMessageDialog(this,"Each script has independent globals, callbacks, output and errors.\nRun All / Restart starts the list together; Stop All stops every script.\nRun Saved Group loads and starts a saved group explicitly.\n\nAdd Mod Folder loads one entry script with its folder assets.\nmod.require(path), mod.read_bin(path), mod.patch_bin(address, path, offset, count)\n\nevent.onframe(fn), event.onloadstate(fn), event.onstop(fn)\nemu.pause(), resume(), stop() (stops only the calling script)\njoypad.set(table, port), get(port), clear(port)\n\nLater scripts override the same input fields. Memory writes run in list order.\nSee docs/Lua-scripting.md for the full API.","Lua Scripting",JOptionPane.INFORMATION_MESSAGE);}
-    private void failure(Exception error){Throwable cause=error instanceof ExecutionException&&error.getCause()!=null?error.getCause():error;JOptionPane.showMessageDialog(this,cause.getMessage(),"Lua Scripting",JOptionPane.ERROR_MESSAGE);}
+    private void help(){showPrompt("Each script has independent globals, callbacks, output and errors.\nRun All / Restart starts the list together; Stop All stops every script.\nRun Saved Group loads and starts a saved group explicitly.\n\nAdd Mod Folder loads one entry script with its folder assets.\nmod.require(path), mod.read_bin(path), mod.patch_bin(address, path, offset, count)\n\nevent.onframe(fn), event.onloadstate(fn), event.onstop(fn)\nemu.pause(), resume(), stop() (stops only the calling script)\njoypad.set(table, port), get(port), clear(port)\n\nLater scripts override the same input fields. Memory writes run in list order.\nSee docs/Lua-scripting.md for the full API.","Lua Scripting",JOptionPane.INFORMATION_MESSAGE,JOptionPane.DEFAULT_OPTION);}
+    private void failure(Exception error){Throwable cause=error instanceof ExecutionException&&error.getCause()!=null?error.getCause():error;showPrompt(cause.getMessage(),"Lua Scripting",JOptionPane.ERROR_MESSAGE,JOptionPane.DEFAULT_OPTION);}
     @Override public void dispose(){saveEdit();remembered=new ArrayList<>();for(int i=0;i<documents.size();i++)remembered.add(documents.get(i));timer.stop();super.dispose();}
 }

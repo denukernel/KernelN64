@@ -15,6 +15,33 @@
 #include <cstring>
 using Microsoft::WRL::ComPtr;
 
+extern "C" JNIEXPORT jint JNICALL Java_d3d11_NativeD3D11_setWindowCaptureExcluded(
+        JNIEnv* env, jclass, jobject window, jboolean excluded) {
+    JAWT awt{};
+    awt.version = JAWT_VERSION_1_4;
+    if (!JAWT_GetAWT(env, &awt)) return ERROR_NOT_SUPPORTED;
+    JAWT_DrawingSurface* surface = awt.GetDrawingSurface(env, window);
+    if (!surface) return ERROR_INVALID_WINDOW_HANDLE;
+
+    DWORD result = ERROR_INVALID_WINDOW_HANDLE;
+    if (!(surface->Lock(surface) & JAWT_LOCK_ERROR)) {
+        JAWT_DrawingSurfaceInfo* info = surface->GetDrawingSurfaceInfo(surface);
+        if (info) {
+            auto* platform = static_cast<JAWT_Win32DrawingSurfaceInfo*>(info->platformInfo);
+            if (platform && SetWindowDisplayAffinity(platform->hwnd,
+                    excluded ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE)) {
+                result = ERROR_SUCCESS;
+            } else if (platform) {
+                result = GetLastError();
+            }
+            surface->FreeDrawingSurfaceInfo(info);
+        }
+        surface->Unlock(surface);
+    }
+    awt.FreeDrawingSurface(surface);
+    return static_cast<jint>(result);
+}
+
 static void check(HRESULT result, const char* operation) {
     if (FAILED(result)) { char message[256]; sprintf_s(message, "%s failed (HRESULT %08X)", operation, (unsigned)result); throw std::runtime_error(message); }
 }

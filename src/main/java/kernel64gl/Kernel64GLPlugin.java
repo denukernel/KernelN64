@@ -35,8 +35,11 @@ public final class Kernel64GLPlugin extends HlePlugin {
 
     @Override protected void loadSettings() {options=Kernel64GLSettings.load();options.applyRenderer();}
     @Override public void romOpen() {
+        romOpen(false);
+    }
+    @Override public void romOpen(boolean preserveWindowSize) {
         interpolation.reset();
-        pending.set(null);loadSettings();swapInterval=-1;super.romOpen();
+        pending.set(null);loadSettings();swapInterval=-1;super.romOpen(preserveWindowSize);
         System.out.println("graphics: Kernel64GL (independent java renderer, GLSL RDP combiner)");
     }
     @Override public void romClosed() {

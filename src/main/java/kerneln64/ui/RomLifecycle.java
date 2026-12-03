@@ -50,6 +50,7 @@ import kerneln64.savechips.Mempak;
 import kerneln64.savechips.Sram;
 import gln64j.rdp.Gdp;
 import gln64j.rsp.Gsp;
+import kernel64gl.Kernel64GLPlugin;
 import static kerneln64.Main.*;
 
 /** ROM opening, hardware setup, and orderly emulation shutdown. Main owns the lifecycle lock. */
@@ -139,6 +140,7 @@ public final class RomLifecycle {
 
 		// Let queued graphics/EDT work finish before replacing shared plugin state.
         long loadStarted = LaunchTiming.begin();
+        boolean restartingKernelGL = restart && video != null && video.gfxPlugin instanceof Kernel64GLPlugin;
 		stopCpu();
         kerneln64.corruptor.Corruptor.reset();
 		CloseCpu(); // Properly shut down plugins and save chips
@@ -236,7 +238,9 @@ public final class RomLifecycle {
         }
         LaunchTiming.phase(loadStarted, "hardware and cheats initialized");
 
-		if (video.gfxPlugin != null)
+        if (restartingKernelGL && video.gfxPlugin instanceof Kernel64GLPlugin kernelGL)
+            kernelGL.romOpen(true);
+		else if (video.gfxPlugin != null)
 			video.gfxPlugin.romOpen();
 		if (pif.controllerPlugin != null)
 			pif.controllerPlugin.romOpen();

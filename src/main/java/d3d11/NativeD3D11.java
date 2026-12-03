@@ -1,6 +1,7 @@
 package d3d11;
 
 import java.awt.Canvas;
+import java.awt.Window;
 import java.nio.ByteBuffer;
 import java.nio.file.*;
 
@@ -35,6 +36,7 @@ public final class NativeD3D11 {
         return null;
     }
     public static native long create(Canvas canvas, int width, int height, boolean warp);
+    public static native int setWindowCaptureExcluded(Window window, boolean excluded);
     public static native int samples(long device);
     public static native void selectDepth(long device, int address);
     public static native void resetTargets(long device);

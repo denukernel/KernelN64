@@ -195,6 +195,14 @@ public class MenuBar extends JMenuBar {
         configuration.addActionListener(e -> SettingsDialog.show("General"));
         settings.add(configuration);
         settings.add(Appearance.createMenu());
+        JCheckBoxMenuItem streamer = new JCheckBoxMenuItem("Streamer Mode",
+                kerneln64.scripting.LuaConsoleDialog.isStreamerMode());
+        streamer.setToolTipText("Exclude Lua windows from Windows screen capture.");
+        streamer.addActionListener(e -> {
+            kerneln64.scripting.LuaConsoleDialog.setStreamerMode(streamer.isSelected());
+            Main.saveConfig();
+        });
+        settings.add(streamer);
         JMenuItem wipe=new JMenuItem("Wipe All Savestates...");
         wipe.addActionListener(e->StateDeletionActions.choose(this,true,false,()->{if(stateSlots!=null)stateSlots.refresh();}));
         settings.add(wipe);
