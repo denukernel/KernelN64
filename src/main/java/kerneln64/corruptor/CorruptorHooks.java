@@ -35,7 +35,6 @@ public final class CorruptorHooks {
     private static final int CANNON_OPEN = 0x30478081;
     // SOUND_GENERAL_BOING3 with discrete playback, normal priority and fixed pitch.
     private static final int GENERAL_BOING3 = 0x38728081;
-    private static final String SM64_US_EXTENDED = "5cd3a174dede8bd9dc1cac671a7a5459600db1dc6d2c556a09de11f1374bc5a0";
 
     private final EnumMap<Sm64Hook, LuaValue> callbacks = new EnumMap<>(Sm64Hook.class);
     private final Map<Integer, InstructionHook> instructions = new HashMap<>();
@@ -51,7 +50,7 @@ public final class CorruptorHooks {
             case 0x8031e2bc -> instruction == 0x0c0c666e ? Sm64Hook.AUDIO_MIX : null;
             default -> null;
         };
-        if (hook != null && LuaScripts.running() && SM64_US_EXTENDED.equals(Main.currentRomHash)) {
+        if (hook != null && LuaScripts.running() && hasStockUsLayout(ram)) {
             Varargs arguments = hook == Sm64Hook.OBJECT_POSE
                     ? LuaValue.valueOf(Integer.toUnsignedLong((int) cpu.GPR[29] + 0x70)) : LuaValue.NONE;
             LuaScripts.runCorruptorHook(cpu, hook, arguments);
@@ -61,11 +60,22 @@ public final class CorruptorHooks {
         }
     }
 
+    private static boolean hasStockUsLayout(ByteBuffer ram) {
+        // Retail extensions can move assets and change the hash without changing these code addresses.
+        return Main.cheatProfile.usLayout() && ram.limit() >= 0x31eb08
+                && ram.getInt(0x246000) == 0x3c088034
+                && ram.getInt(0x246020) == 0x21080008
+                && ram.getInt(0x31e258) == 0x3c118022
+                && ram.getInt(0x31e278) == 0x26312618
+                && ram.getInt(0x31eb00) == SM64_PLAY_SOUND_ENTRY
+                && ram.getInt(0x31eb04) == 0x24c62f44;
+    }
+
     private static int marioSound(int sound, int position, ByteBuffer ram) {
         Map<Mode, Effect> effects = Corruptor.activeEffects();
         Effect boing = effects.get(Mode.MARIO_BOING);
         Effect cannon = effects.get(Mode.MARIO_CANNON);
-        if ((boing == null && cannon == null) || !SM64_US_EXTENDED.equals(Main.currentRomHash)) return sound;
+        if ((boing == null && cannon == null) || !hasStockUsLayout(ram)) return sound;
         int replacement = boing != null && boing.includes(boing.roll(sound)) ? GENERAL_BOING3
                 : cannon != null && cannon.includes(cannon.roll(sound)) ? CANNON_OPEN : sound;
         if (replacement == sound) return sound;

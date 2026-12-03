@@ -277,10 +277,12 @@ https://luaj.org/luaj/3.0/api/ . license: `licenses/LuaJ.txt`.
 
 ## sm64 presets
 
-open a preset from `lua/examples` in **tools > lua scripting**, restore the main
-test state, and select **run / restart**. run one preset at a time, with other
-cheats disabled. use **stop** before trying the next preset. load the main state
-to reset gameplay effects. these scripts never save or replace a state slot.
+open a preset from `lua/examples` in **tools > lua scripting** and select
+**run / restart** once the game has started. run one preset at a time, with
+other cheats disabled. use **stop** before trying the next preset. to reset
+gameplay effects, load a state made from the same rom. the extended main-test
+state belongs to its original rom. these scripts never save or replace a
+state slot.
 
 | file | effect and controls |
 | --- | --- |
@@ -306,7 +308,8 @@ or increase `color_interval` to slow them down. the bowser effect is scoped
 to the final boss arena, level `0x22`, and moves the rendered model separately
 from the physical object. stop the script to release its temporary patches.
 
-`sm64-world-glitch.lua` uses the verified sm64 us extended layout. it squeezes
+`sm64-world-glitch.lua` supports the us retail rom and extensions that retain
+its checked code layout. it squeezes
 the 3d view horizontally with a drifting center. in areas with a supported
 tiled skybox, the tiles scramble periodically. hud and dialog glyphs swap
 between mixed letters and hash marks. music plays at 46–72 bpm and changes
@@ -318,7 +321,7 @@ its ram patches, sound callback, and projection. edit `play_sound` and
 `projection` to change the perspective squeeze and shift. restart to apply
 these settings.
 
-`sm64-robot-puppet.lua` needs the verified sm64 us extended rom and a
+`sm64-robot-puppet.lua` supports the same us retail and compatible extended roms and needs a
 kerneln64 build with `event.oninstruction`. edit the settings at the top and
 restart to change the limb gaps, walking animation speed, jump loops,
 boing replacement, robot pitch and buzz, or object pull. nearby 3d objects
@@ -367,7 +370,7 @@ preserving newer game writes. state loads discard old ownership and recapture da
 the visual preset lets the guest finish unsquashing after stop. none of these
 scripts writes ROM, pointers, executable instructions or save data.
 
-these presets deliberately accept only the verified US extended main-test ROM
+the other presets above deliberately accept only the verified us extended main-test rom
 (SHA-256 `5cd3a174dede8bd9dc1cac671a7a5459600db1dc6d2c556a09de11f1374bc5a0`).
 a filename or regional title is insufficient evidence for compatible RAM offsets.
 other builds need their own verified addresses and guard before enabling writes.

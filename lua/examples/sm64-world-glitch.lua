@@ -1,4 +1,4 @@
--- sm64 us extended in kerneln64. edit the settings, then restart the script.
+-- sm64 us vanilla or compatible extended rom. edit the settings, then restart the script.
 local sfx_volume_percent = 30
 local projection = {
     strength = 92, seed = 13579, -- strength 0–100, signed 32-bit seed
@@ -30,14 +30,14 @@ local spacing = {1.45, 1.90, 1.20, 2.15}
 local release = {26, 202, 96, 164}
 local accents = {1.25, 0.50, 1.12, 0.80}
 
-assert(emu.romhash() == "5cd3a174dede8bd9dc1cac671a7a5459600db1dc6d2c556a09de11f1374bc5a0",
-    "world glitch needs the verified sm64 us extended rom")
 assert(type(event.oninstruction) == "function" and type(corruptor.projection) == "function",
     "world glitch needs a kerneln64 build with lua instruction and projection hooks")
-assert(memory.read_u32(0x8031e258) == 0x3c118022 and memory.read_u32(0x8031e278) == 0x26312618
+-- extenders can change rom storage while keeping the stock us game code in ram.
+assert(memory.read_u32(0x80246000) == 0x3c088034 and memory.read_u32(0x80246020) == 0x21080008
+    and memory.read_u32(0x8031e258) == 0x3c118022 and memory.read_u32(0x8031e278) == 0x26312618
     and memory.read_u32(play_sound.pc) == play_sound.instruction
     and memory.read_u32(play_sound.pc + 4) == play_sound.next_instruction,
-    "world glitch failed the audio layout guard")
+    "world glitch needs the stock sm64 us code layout in a vanilla or extended rom")
 assert(type(sfx_volume_percent) == "number" and sfx_volume_percent >= 10 and sfx_volume_percent <= 100,
     "set sfx_volume_percent from 10 to 100")
 assert(type(projection.strength) == "number" and projection.strength >= 0 and projection.strength <= 100,

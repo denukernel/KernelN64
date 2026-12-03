@@ -1,4 +1,4 @@
--- sm64 us extended in kerneln64. edit these settings, then restart the script.
+-- sm64 us vanilla or compatible extended rom. edit these settings, then restart the script.
 local limb_gap = 100          -- 0 to 200 percent. 0 leaves the joints alone.
 local walk_speed = 5         -- 0 disables the run replacement. 1 to 8 walking frames per game frame.
 local broken_jumps = true    -- true or false.
@@ -30,7 +30,6 @@ local robot_routes = {
     red_coin_first = 0x28, red_coin_last = 0x2f,
 }
 
-local rom_hash = "5cd3a174dede8bd9dc1cac671a7a5459600db1dc6d2c556a09de11f1374bc5a0"
 local ram_end = 0x80000000 + emu.ram_size()
 local mario_state, area_tick = 0x8033b170, 0x8032df08
 local object_pool, object_size, object_count = 0x8033d488, 0x260, 240
@@ -47,8 +46,12 @@ local model, previous_position, phase_id, phase_tick, phase
 local shifted = {}
 local audio_tick = 0
 
-assert(emu.romhash() == rom_hash, "robot puppet needs the verified sm64 us extended rom")
 assert(type(event.oninstruction) == "function", "robot puppet needs a kerneln64 build with lua instruction hooks")
+-- verify the stock us startup and audio layout independently of the rom hash.
+assert(memory.read_u32(0x80246000) == 0x3c088034 and memory.read_u32(0x80246020) == 0x21080008
+    and memory.read_u32(0x8031e258) == 0x3c118022 and memory.read_u32(0x8031e278) == 0x26312618
+    and memory.read_u32(instructions.play_sound.pc + 4) == 0x24c62f44,
+    "robot puppet needs the stock sm64 us code layout in a vanilla or extended rom")
 for name, hook in pairs(instructions) do
     assert(memory.read_u32(hook.pc) == hook.word, "robot puppet rom layout mismatch at " .. name)
 end
