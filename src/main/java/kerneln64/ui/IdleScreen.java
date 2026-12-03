@@ -49,6 +49,7 @@ public final class IdleScreen {
         IdleScreen next=new IdleScreen();active=next;
         var content=Main.hMainWindow.getContentPane();content.removeAll();content.setLayout(new BorderLayout());content.add(next.view,BorderLayout.CENTER);
         if(Main.emulationStatus!=null)content.add(Main.emulationStatus,BorderLayout.SOUTH);
+        if(kerneln64.scripting.LuaConsoleDialog.isStreamerMode())MainWindowVisibility.refreshStreamerMode();
         content.revalidate();content.repaint();if(next.timer!=null&&!next.failed)next.timer.start();
     });}
     public static void hide(){edt(()->{

@@ -24,7 +24,7 @@ public final class EmulationStatus extends JPanel {
         JPanel usage = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         usage.setOpaque(false);
         String[] names = { "R4300i", "GFX", "AList", "Idle", "VI/s" };
-        for (int i = 0; i < readings.length; i++) readings[i] = new JLabel(names[i] + ": â€”");
+        for (int i = 0; i < readings.length; i++) readings[i] = new JLabel(names[i] + ": —");
         for (int i = 0; i < 4; i++) usage.add(readings[i]);
         add(usage, BorderLayout.CENTER);
         add(readings[4], BorderLayout.EAST);
@@ -73,7 +73,7 @@ public final class EmulationStatus extends JPanel {
             if (Main.emulationStatus != null) {
                 String[] names = { "R4300i", "GFX", "AList", "Idle", "VI/s" };
                 for (int i = 0; i < names.length; i++)
-                    Main.emulationStatus.readings[i].setText(names[i] + ": â€”");
+                    Main.emulationStatus.readings[i].setText(names[i] + ": —");
             }
         });
     }

@@ -49,7 +49,7 @@ public class MenuBar extends JMenuBar {
         add(createHelpMenu());
 
         add(Box.createHorizontalGlue()); 
-        setVisible(!kerneln64.scripting.LuaConsoleDialog.isStreamerMode());
+        setVisible(!MainWindowVisibility.hideChromeForGameplay());
         refreshEmulationControls();
     }
 
@@ -219,7 +219,7 @@ public class MenuBar extends JMenuBar {
         settings.add(Appearance.createMenu());
         JCheckBoxMenuItem streamer = new JCheckBoxMenuItem("Streamer Mode",
                 kerneln64.scripting.LuaConsoleDialog.isStreamerMode());
-        streamer.setToolTipText("Hide the title and menu bars and exclude Lua windows from capture. Ctrl+Shift+F12 toggles Streamer Mode.");
+        streamer.setToolTipText("Hide the title and menu bars during gameplay and exclude Lua windows from capture. Ctrl+Shift+F12 toggles Streamer Mode.");
         streamer.addActionListener(e -> MainWindowVisibility.toggleStreamerMode());
         settings.add(streamer);
         JMenuItem wipe=new JMenuItem("Wipe All Savestates...");

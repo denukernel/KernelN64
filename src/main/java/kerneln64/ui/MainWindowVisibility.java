@@ -19,26 +19,36 @@ public final class MainWindowVisibility {
         else SwingUtilities.invokeLater(()->show(false));
     }
     static void toggleStreamerMode() {
-        boolean enabled = !LuaConsoleDialog.isStreamerMode();
-        LuaConsoleDialog.setStreamerMode(enabled);
-        applyStreamerMode(Main.hMainWindow);
+        LuaConsoleDialog.setStreamerMode(!LuaConsoleDialog.isStreamerMode());
+        refreshStreamerMode();
         Main.saveConfig();
     }
 
-    private static void applyStreamerMode(JFrame window) {
-        boolean enabled = LuaConsoleDialog.isStreamerMode();
+    static boolean hideChromeForGameplay() {
+        return LuaConsoleDialog.isStreamerMode() && Main.currentRomFile != null;
+    }
+
+    static void refreshStreamerMode() {
+        JFrame window = Main.hMainWindow;
+        if (window == null || !window.isDisplayable()) return;
+        boolean hideChrome = hideChromeForGameplay();
+        boolean captionUpdated = updateCaption(window, !hideChrome);
         JMenuBar menu = window.getJMenuBar();
-        if (menu != null) menu.setVisible(!enabled);
+        if (menu != null) menu.setVisible(!hideChrome || !captionUpdated);
+        window.validate();
+        window.repaint();
+    }
+
+    private static boolean updateCaption(JFrame window, boolean visible) {
         try {
             NativeD3D11.load();
-            int result = NativeD3D11.setWindowCaptionVisible(window, !enabled);
-            if (result != 0)
-                System.err.println("Cannot update emulator title bar (Windows error " + result + ").");
+            int result = NativeD3D11.setWindowCaptionVisible(window, visible);
+            if (result == 0) return true;
+            System.err.println("Cannot update emulator title bar (Windows error " + result + ").");
         } catch (LinkageError error) {
             System.err.println("Cannot update emulator title bar: " + error.getMessage());
         }
-        window.validate();
-        window.repaint();
+        return false;
     }
 
     private static void show(boolean center){
@@ -48,7 +58,7 @@ public final class MainWindowVisibility {
         if(center||!onScreen(window.getBounds())){
             window.setExtendedState(Frame.NORMAL);window.setLocationRelativeTo(null);
         }
-        if (LuaConsoleDialog.isStreamerMode()) applyStreamerMode(window);
+        if (hideChromeForGameplay()) refreshStreamerMode();
         window.setVisible(true);
         window.toFront();window.requestFocus();
     }
