@@ -2,6 +2,7 @@ package kerneln64.scripting;
 
 import java.util.*;
 import org.luaj.vm2.LuaError;
+import org.luaj.vm2.LuaString;
 
 /** Byte-granular undo ownership for all Lua RAM writes, on the CPU thread. */
 final class LuaPatches {
@@ -42,9 +43,7 @@ final class LuaPatches {
             if(!owned)LuaApi.write(session,address,width,value);
             return;
         }
-        int missing=0;
-        for(int i=0;i<width;i++)if(!patches.containsKey(address+i))missing++;
-        if(patches.size()+missing>MAX_BYTES)throw new LuaError("temporary writes exceed 64 KiB");
+        checkCapacity(address,width);
         claim(address,width);
         var region=regions.floorEntry(address);reconcile(session,region.getKey(),region.getValue());
         int current=LuaApi.read(session,address,width);
@@ -55,6 +54,14 @@ final class LuaPatches {
             patch.owners.remove(session);patch.owners.put(session,next);patch.last=next;
         }
         LuaApi.write(session,address,width,value);
+    }
+    static void writeBytes(LuaScripts.Session session,int address,LuaString data,int offset,int length){
+        checkCapacity(address,length);
+        for(int index=0;index<length;index++)write(session,address+index,1,data.luaByte(offset+index));
+    }
+    private static void checkCapacity(int address,int length){
+        int existing=patches.subMap(address,true,address+length,false).size();
+        if(patches.size()+length-existing>MAX_BYTES)throw new LuaError("temporary writes exceed 64 KiB");
     }
     static int original(LuaScripts.Session session,int address,int width){
         for(var region:regions.entrySet())if(region.getKey()<address+width&&region.getValue()>address)reconcile(session,region.getKey(),region.getValue());

@@ -19,9 +19,11 @@ public final class LuaConsoleDialog extends JDialog {
         final String id;
         String name,source;
         Path file;
+        LuaModFolder folder;
         Document(String name,String source){this(UUID.randomUUID().toString(),name,source);}
         Document(String id,String name,String source){this.id=id;this.name=name;this.source=source;}
-        LuaScripts.Script script(){return new LuaScripts.Script(id,name,source);}
+        Document(LuaScripts.Script script){this(script.id(),script.name(),script.source());folder=script.folder();}
+        LuaScripts.Script script(){return new LuaScripts.Script(id,name,source,folder);}
     }
     private final DefaultListModel<Document> documents=new DefaultListModel<>();
     private final JList<Document> list=new JList<>(documents);
@@ -38,7 +40,7 @@ public final class LuaConsoleDialog extends JDialog {
         super(Main.hMainWindow,"KernelN64 Lua Scripting",false);setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         editor.setFont(new Font(Font.MONOSPACED,Font.PLAIN,13));output.setFont(editor.getFont());errors.setFont(editor.getFont());output.setEditable(false);errors.setEditable(false);
         for(Document doc:remembered)documents.addElement(doc);
-        for(var script:LuaScripts.definitions())if(!contains(script.id()))documents.addElement(new Document(script.id(),script.name(),script.source()));
+        for(var script:LuaScripts.definitions())if(!contains(script.id()))documents.addElement(new Document(script));
         if(documents.isEmpty())documents.addElement(new Document("editor.lua","-- each script has its own globals and callbacks\nprint(emu.romname())\nevent.onframe(function(frame)\n    if frame % 60 == 0 then print(\"frame\", frame) end\nend)\n"));
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setCellRenderer(new DefaultListCellRenderer(){
@@ -54,7 +56,7 @@ public final class LuaConsoleDialog extends JDialog {
         JPanel actions=new JPanel(new GridLayout(0,1));
         JPanel files=new JPanel(new FlowLayout(FlowLayout.LEFT)),runs=new JPanel(new FlowLayout(FlowLayout.LEFT));
         button(files,"New Script",()->add(new Document("script-"+(documents.size()+1)+".lua","")));
-        button(files,"Add Files...",this::openScripts);button(files,"Save Script As...",this::saveScript);button(files,"Remove",this::remove);
+        button(files,"Add Files...",this::openScripts);button(files,"Add Mod Folder...",this::openModFolder);button(files,"Save Script As...",this::saveScript);button(files,"Remove",this::remove);
         button(files,"API Help",this::help);
         button(runs,"Run All / Restart",this::runAll);button(runs,"Stop All",LuaScripts::requestStop);
         button(runs,"Open Group...",()->openGroup(false));button(runs,"Save Group...",this::saveGroup);button(runs,"Run Saved Group...",()->openGroup(true));
@@ -102,7 +104,7 @@ public final class LuaConsoleDialog extends JDialog {
         CompletableFuture.runAsync(()->{try{future.get();}catch(Exception error){SwingUtilities.invokeLater(()->failure(error));}});
     }
     private void refresh(){
-        for(var script:LuaScripts.definitions())if(!contains(script.id()))documents.addElement(new Document(script.id(),script.name(),script.source()));
+        for(var script:LuaScripts.definitions())if(!contains(script.id()))documents.addElement(new Document(script));
         Map<String,LuaScripts.ScriptStatus> next=new HashMap<>();for(var snapshot:LuaScripts.statuses())next.put(snapshot.id(),snapshot);snapshots=next;list.repaint();
         var snapshot=selected==null?null:LuaScripts.script(selected.id);
         state.setText(statusLabel(LuaScripts.snapshot().status())+" | "+(selected==null?"No script selected":selected.name+" - "+(snapshot==null?"Ready":statusLabel(snapshot.status()))));
@@ -161,6 +163,26 @@ public final class LuaConsoleDialog extends JDialog {
             for(Document doc:additions)add(doc);
         }catch(Exception error){failure(error);}
     }
+    private void openModFolder(){
+        JFileChooser folders = new JFileChooser(Path.of("lua").toFile());
+        folders.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        folders.setDialogTitle("Choose Lua Mod Folder");
+        if (folders.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        Path root = folders.getSelectedFile().toPath().toAbsolutePath();
+        JFileChooser entries = new JFileChooser(root.toFile());
+        entries.setFileFilter(new FileNameExtensionFilter("Lua entry scripts (*.lua)", "lua"));
+        entries.setDialogTitle("Choose Lua Mod Entry Script");
+        if (Files.isRegularFile(root.resolve("actor.lua"))) entries.setSelectedFile(root.resolve("actor.lua").toFile());
+        if (entries.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        Path entry = entries.getSelectedFile().toPath().toAbsolutePath();
+        try {
+            LuaModFolder folder = LuaModFolder.read(root, entry);
+            Document doc = new Document(root.getFileName() + "/" + folder.entryName(), folder.entrySource());
+            doc.file = entry;
+            doc.folder = folder;
+            add(doc);
+        } catch (Exception error) { failure(error); }
+    }
     private boolean replace(Path path){return !Files.exists(path)||JOptionPane.showConfirmDialog(this,"Replace "+path.getFileName()+"?","Save",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION;}
     private static Path suffix(Path path,String extension){return path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(extension)?path:path.resolveSibling(path.getFileName()+extension);}
     private void saveScript(){
@@ -179,11 +201,11 @@ public final class LuaConsoleDialog extends JDialog {
         try{
             Path path=chooser.getSelectedFile().toPath().toAbsolutePath();List<LuaScripts.Script> group=LuaScriptGroups.read(path);
             LuaScripts.requestStop();documents.clear();selected=null;
-            for(var script:group)documents.addElement(new Document(script.id(),script.name(),script.source()));
+            for(var script:group)documents.addElement(new Document(script));
             groupFile=path;list.setSelectedIndex(0);if(run)runAll();
         }catch(Exception error){failure(error);}
     }
-    private void help(){JOptionPane.showMessageDialog(this,"Each script has independent globals, callbacks, output and errors.\nRun All / Restart starts the list together; Stop All stops every script.\nRun Saved Group loads and starts a saved group explicitly.\n\nevent.onframe(fn), event.onloadstate(fn), event.onstop(fn)\nemu.pause(), resume(), stop() (stops only the calling script)\njoypad.set(table, port), get(port), clear(port)\n\nLater scripts override the same input fields. Memory writes run in list order.\nSee docs/Lua-scripting.md for the full API.","Lua Scripting",JOptionPane.INFORMATION_MESSAGE);}
+    private void help(){JOptionPane.showMessageDialog(this,"Each script has independent globals, callbacks, output and errors.\nRun All / Restart starts the list together; Stop All stops every script.\nRun Saved Group loads and starts a saved group explicitly.\n\nAdd Mod Folder loads one entry script with its folder assets.\nmod.require(path), mod.read_bin(path), mod.patch_bin(address, path, offset, count)\n\nevent.onframe(fn), event.onloadstate(fn), event.onstop(fn)\nemu.pause(), resume(), stop() (stops only the calling script)\njoypad.set(table, port), get(port), clear(port)\n\nLater scripts override the same input fields. Memory writes run in list order.\nSee docs/Lua-scripting.md for the full API.","Lua Scripting",JOptionPane.INFORMATION_MESSAGE);}
     private void failure(Exception error){Throwable cause=error instanceof ExecutionException&&error.getCause()!=null?error.getCause():error;JOptionPane.showMessageDialog(this,cause.getMessage(),"Lua Scripting",JOptionPane.ERROR_MESSAGE);}
     @Override public void dispose(){saveEdit();remembered=new ArrayList<>();for(int i=0;i<documents.size();i++)remembered.add(documents.get(i));timer.stop();super.dispose();}
 }

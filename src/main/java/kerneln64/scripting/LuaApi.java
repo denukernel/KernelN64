@@ -124,7 +124,7 @@ final class LuaApi {
     }
     private static LuaValue callback(LuaValue value){if(!value.isnil())value.checkfunction();return value;}
     static long integer(LuaValue value){double n=value.checkdouble();if(!Double.isFinite(n)||n!=Math.rint(n)||n<Long.MIN_VALUE||n>Long.MAX_VALUE)throw new LuaError("expected a finite integer");return (long)n;}
-    private static int address(LuaScripts.Session s,LuaValue value,int length){
+    static int address(LuaScripts.Session s,LuaValue value,int length){
         long number=integer(value);if(number<Integer.MIN_VALUE||number>0xffffffffL)throw new LuaError("address must fit 32 bits");
         int raw=(int)number;int p=(raw&0xE0000000)==0x80000000||(raw&0xE0000000)==0xA0000000?raw&0x1fffffff:raw;
         if(!s.memory.isRam(p,length))throw new LuaError("address is outside RDRAM; device and TLB-mapped accesses are unavailable");

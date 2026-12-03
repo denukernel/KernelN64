@@ -25,7 +25,8 @@ public final class LuaScripts {
     private static long restoreVersion;
     private static volatile boolean pending;
     private static int observedFrame;
-    public record Script(String id,String name,String source) {
+    public record Script(String id,String name,String source,LuaModFolder folder) {
+        public Script(String id,String name,String source){this(id,name,source,null);}
         public Script {
             Objects.requireNonNull(id);Objects.requireNonNull(name);Objects.requireNonNull(source);
             if(id.isBlank()||id.length()>256||name.isBlank()||name.length()>256)throw new IllegalArgumentException("invalid script name or id");
@@ -41,7 +42,7 @@ public final class LuaScripts {
     }
     public static synchronized List<ScriptStatus> statuses(){return history.values().stream().map(s->new ScriptStatus(s.id,s.name,s.status)).toList();}
     public static synchronized ScriptSnapshot script(String id){Session s=history.get(id);return s==null?null:new ScriptSnapshot(s.id,s.name,s.status,String.join("\n",s.lines),String.join("\n",s.errors));}
-    public static synchronized List<Script> definitions(){return active.stream().map(s->new Script(s.id,s.name,s.source)).toList();}
+    public static synchronized List<Script> definitions(){return active.stream().map(s->s.definition).toList();}
     public static synchronized void clearLog(){lines.clear();for(Session s:history.values()){s.lines.clear();s.errors.clear();}}
     public static synchronized void clearLog(String id){Session s=history.get(id);if(s!=null){s.lines.clear();s.errors.clear();}}
     private static void append(ArrayDeque<String> buffer,String text){if(buffer.size()==500)buffer.removeFirst();buffer.addLast(text.length()>1024?text.substring(0,1024)+"...":text);}
@@ -129,7 +130,8 @@ public final class LuaScripts {
             active=List.copyOf(next);
             while(history.size()>64){String oldest=history.entrySet().stream().filter(e->!active.contains(e.getValue())).map(Map.Entry::getKey).findFirst().orElse(null);if(oldest==null)break;history.remove(oldest);}
         }
-        session.execute(()->session.globals.load(script.source(),session.name).call());
+        String chunk = script.folder() == null ? session.name : "@" + script.folder().entryName();
+        session.execute(()->session.globals.load(script.source(),chunk).call());
         pending=true;
     }
     /** Visible immediately to instruction hooks, including a VM currently inside Lua. */
@@ -239,7 +241,7 @@ public final class LuaScripts {
     }
     private static final class ScriptAbort extends Error{ScriptAbort(String message){super(message);}}
     static final class Session {
-        final Cpu cpu;final Memory memory;final String id,name,source;final Globals globals=new Globals();
+        final Cpu cpu;final Memory memory;final String id,name;final Script definition;final Globals globals=new Globals();
         final Budget budget=new Budget(this);final Input[] inputs=new Input[4];
         final LuaWatches watches = new LuaWatches();
         final LuaOverlay overlay = new LuaOverlay();
@@ -252,11 +254,12 @@ public final class LuaScripts {
         volatile String status="running";
         boolean stateRestored,finishing,instructionCallback;int lastFrame,prints,ioCalls;
         Session(Cpu cpu,Script script){
-            this.cpu=cpu;memory=Main.mem;id=script.id();name=script.name();source=script.source();lastFrame=Main.video.currentFrame;
+            this.cpu=cpu;memory=Main.mem;definition=script;id=script.id();name=script.name();lastFrame=Main.video.currentFrame;
             globals.load(new BaseLib());globals.load(new PackageLib());globals.load(new TableLib());globals.load(new StringLib());globals.load(new JseMathLib());globals.load(new Bit32Lib());globals.load(budget);
             LoadState.install(globals);LuaC.install(globals);
             for(String unavailable:new String[]{"io","os","luajava","debug","package","require","dofile","loadfile","load","collectgarbage","coroutine"})globals.set(unavailable,LuaValue.NIL);
             LuaApi.install(this);
+            if (script.folder() != null) script.folder().install(this);
         }
         void execute(Runnable action){execute(action, true);}
         void runInstruction(InstructionHook hook) {

@@ -24,6 +24,8 @@ public final class LuaScriptGroups {
     }
     public static void write(Path file,List<LuaScripts.Script> scripts)throws IOException{
         List<LuaScripts.Script> group=LuaScripts.validateGroup(scripts);Properties data=new Properties();
+        if(group.stream().anyMatch(script -> script.folder()!=null))
+            throw new IOException("Mod folders are distributed as folders. Remove mod entries before saving a Lua script group.");
         data.setProperty("version","1");data.setProperty("count",Integer.toString(group.size()));
         for(int i=0;i<group.size();i++){data.setProperty("script."+i+".name",group.get(i).name());data.setProperty("script."+i+".source",group.get(i).source());}
         ByteArrayOutputStream output=new ByteArrayOutputStream();data.storeToXML(output,"KernelN64 lua script group","UTF-8");

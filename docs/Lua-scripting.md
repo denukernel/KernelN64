@@ -41,6 +41,64 @@ other emulators. host files, process execution, Java access, dynamic loading
 and Lua coroutines are unavailable to scripts. file open/save belongs to the
 editor; guest save slots use the explicit API below.
 
+## mod folders and binary assets
+
+in **tools > lua scripting**, choose **add mod folder**, select the mod root,
+then select the entry script. `actor.lua` is preselected when it exists at the
+root. the console adds one document and runs it only when you click a run
+button. helper scripts run when the entry script imports them.
+
+```text
+my_mod/
+  actor.lua
+  corruption/
+    level_corruption.lua
+    helpers.lua
+  custom_model/
+    custommodel.bin
+    collision.bin
+    sfx.bin
+```
+
+you can also choose `corruption/level_corruption.lua` as the entry. paths always
+start at the selected mod root, even when the caller lives in a subfolder.
+use the same spelling and case as the actual filenames.
+
+```lua
+local helpers = mod.require("corruption/helpers.lua")
+local model = mod.read_bin("custom_model/custommodel.bin")
+
+-- call with an address reserved and verified for the target rom.
+local function install_model(address)
+    for offset = 0, #model - 1, 4096 do
+        mod.patch_bin(address + offset, "custom_model/custommodel.bin",
+            offset, math.min(4096, #model - offset))
+    end
+end
+```
+
+- `mod.require(path)` loads a utf-8 `.lua` module once per run. it returns the
+  module value or `true` if the module returns nothing. helper modules can
+  return tables of functions or lua classes. circular imports raise an error.
+- `mod.read_bin(path)` returns an immutable binary lua string, preserving zero
+  bytes and byte order. `#data` gives the byte count.
+- `mod.patch_bin(address, path [, offset [, count]])` copies bytes into guest
+  rdram and returns the count. offsets start at zero. the default offset is
+  zero and the default count is the remaining length. each call accepts up to
+  4096 bytes. the usual 64 kib temporary write limit and stop cleanup apply.
+
+the `mod` api is available to entries loaded through **add mod folder**. the
+console snapshots `.lua` and `.bin` files when you add the folder, with a 4 mib
+limit per binary and 16 mib total. reopen the folder to pick up disk edits to
+helpers or assets. share the complete folder to preserve its dependencies.
+`.luagroup` files are for standalone scripts and cannot save folder entries.
+
+the game integration belongs to the entry script. use the target rom layout to
+reserve guest ram, resolve model display list pointers, provide collision and
+sound data in the format the game expects, and wire the data to an object. the
+binary api copies bytes as supplied. use `event.onloadstate` to reinstall assets
+when a restored state replaces the allocated data.
+
 ## corruptor
 
 open **tools > kerneln64 corruptor** during gameplay to mix display list colors,
@@ -289,12 +347,22 @@ state slot.
 | `sm64-audio-wobble.lua` | oscillating pitch for newly played notes, within 2.5 semitones |
 | `sm64-audio-broken-scale.lua` | alternating bass/fifth with a crooked repeating scale |
 | `sm64-music-tempo.lua` | current music cycles 72, 120, 180 and 240 bpm, every 240 VI callbacks |
+| `sm64-m64-phrase-editor.lua` | live pitch, note length, and silence edits for four notes in bob-omb battlefield music |
 | `sm64-alien-audio.lua` | eight alien distortions with adjustable sound-effect gain, including four slow randomized presets |
 | `sm64-gfx-squash.lua` | cycles the guest squash/stretch model animation; movement and jumping are also affected |
 | `sm64-model-distortion.lua` | twists mario’s animated joints, exaggerates the airborne pose, pulses clothing colors, and flattens and lifts bowser’s model in the final arena |
 | `sm64-world-glitch.lua` | thin world projection, scrambled sky tiles and text, twisted animations, slow broken layer notes, and cannon-opening sounds |
 | `sm64-robot-puppet.lua` | floating head and limbs, five-step walking poses during running, looping jump poses, robot audio, and objects that lean and slide toward mario |
 | `sm64-blj-assist.lua` | manually start a long jump, then hold L + Z and steer backward; pulses A, preserving your stick and camera controls |
+
+the phrase editor uses the verified sm64 us extended rom and waits for sequence
+03. in bob-omb battlefield, hold L and use d-pad left/right to select a note,
+d-pad up/down to change pitch, c-up/down to change length, c-left to toggle
+silence, and c-right to reset the selected note. the overlay shows the encoded
+pitch in hex and the length in tatums. controls also reach the game. edits
+affect the next playback of the changed notes. stopping the script restores the
+edited bytes, and loading a savestate clears the editor. it edits the loaded
+sequence in ram and does not open or save `.m64` files.
 
 release L or Z to disengage the blj assist. it activates only during long-jump,
 long-jump landing and landing-stop actions. it does not force speed or teleport;
