@@ -35,7 +35,6 @@ import javax.swing.ImageIcon;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.UIManager;
 import kerneln64.memory.Memory.MemoryException;
 import kerneln64.debugger.trace.Debug;
 import java.io.InputStream;
@@ -79,11 +78,7 @@ public final class ApplicationStartup {
 
 		Debug.init();
 		loadConfig();
-        try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-        } catch (Exception ex) {
-            ex.printStackTrace();
-        }
+        Appearance.installSavedTheme();
 
 		int WindowWidth = 640;
 		int WindowHeight = 480;

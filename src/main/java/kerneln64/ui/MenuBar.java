@@ -194,6 +194,7 @@ public class MenuBar extends JMenuBar {
         configuration.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, ActionEvent.CTRL_MASK));
         configuration.addActionListener(e -> SettingsDialog.show("General"));
         settings.add(configuration);
+        settings.add(Appearance.createMenu());
         JMenuItem wipe=new JMenuItem("Wipe All Savestates...");
         wipe.addActionListener(e->StateDeletionActions.choose(this,true,false,()->{if(stateSlots!=null)stateSlots.refresh();}));
         settings.add(wipe);
