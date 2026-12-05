@@ -128,6 +128,11 @@ public class Video {
     public void resetTimer() {
         lastTimeNano = System.nanoTime();
     }
+
+    /** The reset VI timer can fire before the game has configured video timing. */
+    public boolean hasConfiguredVideoInterrupt() {
+        return oldViVsyncReg != 0;
+    }
     
     // called by Main
     public boolean setupPlugin(JFrame hWnd, Properties cfg) {

@@ -20,6 +20,7 @@
 
 
 package kerneln64.cpu;
+import java.util.function.BooleanSupplier;
 import kerneln64.hardware.Audio;
 import kerneln64.ui.CoreOptions;
 import kerneln64.debugger.CrashDiagnostics;
@@ -457,10 +458,10 @@ public class Cpu {
     
     // called by Main
     public void startEmulation() {
-        startEmulation(() -> {});
+        startEmulation(null);
     }
 
-    public void startEmulation(Runnable bootAction) {
+    public void startEmulation(BooleanSupplier serviceBoot) {
         if (running && emuThread != null && emuThread.isAlive()) {
              // Signal stop
              running = false;
@@ -477,8 +478,7 @@ public class Cpu {
 
         emuThread = new Thread(() -> {
             try {
-                bootAction.run();
-                startInterpreterCPU();
+                startInterpreterCPU(serviceBoot);
             }
             catch (Throwable error) {
                 if (running || !isStopInterruption(error)) CrashDiagnostics.stopped(error);
@@ -536,7 +536,7 @@ public class Cpu {
     }
 
     // The main emulation loop
-    private void startInterpreterCPU() {
+    private void startInterpreterCPU(BooleanSupplier serviceBoot) {
         boolean displayedPause = false;
         int instructionsUntilMonitor = 1;
         while (running) {
@@ -544,6 +544,7 @@ public class Cpu {
             java.util.concurrent.FutureTask<Void> command;
             while ((command = commands.poll()) != null) command.run();
             if (!running) break;
+            if (serviceBoot != null && serviceBoot.getAsBoolean()) serviceBoot = null;
             if (kerneln64.scripting.LuaScripts.running()) kerneln64.scripting.LuaScripts.service(this);
             if (displayedPause || --instructionsUntilMonitor == 0) {
                 KernelThreadMonitor.service(this);

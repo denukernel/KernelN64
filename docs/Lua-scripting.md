@@ -43,9 +43,11 @@ its script sessions.
 ## run scripts and mods on rom boot
 
 with the rom open, select a script or mod folder entry and check **run on rom
-boot**. kerneln64 starts a fresh lua session before the first guest instruction
-each time this exact rom boots, including after **restart** and after reopening
-the emulator. boot entries run in the order they were enabled.
+boot**. kerneln64 starts a fresh lua session after the first video interrupt
+using the game's configured timing, or after an earlier savestate restore.
+this gives the game time to load code into ram before startup scripts inspect it.
+boot entries run in the order they were enabled each time this exact rom boots,
+including after **restart** and after reopening the emulator.
 
 the boot list saves the editor text at the time you enable the option. choose
 **update boot copy** to save later edits. for a mod, each boot reloads helpers

@@ -13,6 +13,7 @@ import org.luaj.vm2.lib.jse.JseMathLib;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import plugin.ControllerPlugin.Buttons;
 
 /** Independent Lua VMs, dispatched in registration order at CPU boundaries. */
@@ -71,16 +72,27 @@ public final class LuaScripts {
     public static Future<?> run(Script script){
         return runSelected(script, List.of());
     }
-    public static Runnable prepareBoot(Cpu cpu, String romHash) {
+    public static BooleanSupplier prepareBoot(Cpu cpu, String romHash) {
         List<Script> scripts = LuaBootScripts.prepare(romHash);
+        if (scripts.isEmpty()) return null;
         long epoch = stopEpoch.get();
+        long bootRestoreVersion = restoreVersion;
         return () -> {
+            if (Main.cpu != cpu || !cpu.running || epoch != stopEpoch.get()) return true;
+            if (restoreVersion == bootRestoreVersion && !Main.video.hasConfiguredVideoInterrupt()) return false;
             for (Script script : scripts) {
                 if (Main.cpu != cpu || !cpu.running || epoch != stopEpoch.get()) break;
+                if (startedOn(cpu, script.id())) continue;
                 try { start(cpu, script, epoch, List.of()); }
                 catch (RuntimeException error) { log("Lua boot: " + script.name() + ": " + error.getMessage()); }
             }
+            return true;
         };
+    }
+
+    private static synchronized boolean startedOn(Cpu cpu, String id) {
+        Session session = history.get(id);
+        return session != null && session.cpu == cpu;
     }
     static Future<?> runSelected(Script script, List<String> order){
         Cpu cpu=requireCpu();long epoch=stopEpoch.get();
