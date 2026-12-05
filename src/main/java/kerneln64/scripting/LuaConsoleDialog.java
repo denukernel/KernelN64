@@ -49,6 +49,7 @@ public final class LuaConsoleDialog extends JDialog {
     private final CodeTextArea errors = new CodeTextArea(8, 70, LuaDiagnostics::errorColors);
     private final JTabbedPane logs = new JTabbedPane();
     private final LuaEditorDiagnostics editorDiagnostics;
+    private final LuaCompletion completion;
     private LuaScripts.Script errorSource;
     private String runtimeErrors = "";
     private String runtimeErrorsId;
@@ -116,7 +117,10 @@ public final class LuaConsoleDialog extends JDialog {
         editor.setMargin(new Insets(6, 8, 6, 8));
         output.setMargin(editor.getMargin());
         errors.setMargin(editor.getMargin());
-        RomAddressHover.text(editor, () -> Main.cpu != null && Main.cpu.running, false);
+        RomAddressHover.text(editor, () -> Main.cpu != null && Main.cpu.running, false,
+            (address, mouse) -> Sm64SoundHover.tooltip(editor, address, mouse));
+        completion = new LuaCompletion(editor, () -> selected != null && (selected.folder != null
+            || selected.bootEntry != null && selected.bootEntry.modRoot() != null));
         for(Document doc:remembered)documents.addElement(doc);
         for(var script:LuaScripts.definitions())if(!contains(script.id()))documents.addElement(new Document(script));
         if(documents.isEmpty())documents.addElement(new Document("editor.lua","-- each script has its own globals and callbacks\nprint(emu.romname())\nevent.onframe(function(frame)\n    if frame % 60 == 0 then print(\"frame\", frame) end\nend)\n"));
@@ -295,7 +299,7 @@ public final class LuaConsoleDialog extends JDialog {
     private void button(JPanel row,String text,Runnable action){JButton b=new JButton(text);b.addActionListener(e->{try{action.run();}catch(Exception error){failure(error);}});row.add(b);}
     private void saveEdit(){if(!loading&&selected!=null)selected.source=editor.getText();}
     private boolean contains(String id){for(int i=0;i<documents.size();i++)if(documents.get(i).id.equals(id))return true;return false;}
-    private void select(){selected=list.getSelectedValue();loading=true;editor.setText(selected==null?"":selected.source);editor.setEditable(selected!=null);editor.setCaretPosition(0);loading=false;if(findBar.isVisible())findMatch(0);refresh();}
+    private void select(){completion.close();selected=list.getSelectedValue();loading=true;editor.setText(selected==null?"":selected.source);editor.setEditable(selected!=null);editor.setCaretPosition(0);loading=false;if(findBar.isVisible())findMatch(0);refresh();}
     private void add(Document doc){if(documents.size()>=LuaScripts.MAX_SCRIPTS)throw new IllegalStateException("Use at most 32 scripts");documents.addElement(doc);list.setSelectedValue(doc,true);}
     private void remove(){
         if(selected==null)return;var snapshot=snapshots.get(selected.id);
@@ -574,5 +578,5 @@ public final class LuaConsoleDialog extends JDialog {
     }
     private void help(){showPrompt("Each script has independent globals, callbacks, output and errors.\nRun All / Restart starts the list together; Stop All stops every script.\nRun Saved Group loads and starts a saved group explicitly.\n\nAdd Mod Folder loads one entry script with its folder assets.\nmod.require(path), mod.read_bin(path), mod.patch_bin(address, path, offset, count)\n\nevent.onframe(fn), event.onloadstate(fn), event.onstop(fn)\nemu.pause(), resume(), stop() (stops only the calling script)\njoypad.set(table, port), get(port), clear(port)\n\nLater scripts override the same input fields. Memory writes run in list order.\nSee docs/Lua-scripting.md for the full API.","Lua Scripting",JOptionPane.INFORMATION_MESSAGE,JOptionPane.DEFAULT_OPTION);}
     private void failure(Exception error){Throwable cause=error instanceof ExecutionException&&error.getCause()!=null?error.getCause():error;showPrompt(cause.getMessage(),"Lua Scripting",JOptionPane.ERROR_MESSAGE,JOptionPane.DEFAULT_OPTION);}
-    @Override public void dispose(){saveEdit();remembered=new ArrayList<>();for(int i=0;i<documents.size();i++)remembered.add(documents.get(i));timer.stop();editorDiagnostics.close();super.dispose();}
+    @Override public void dispose(){saveEdit();remembered=new ArrayList<>();for(int i=0;i<documents.size();i++)remembered.add(documents.get(i));timer.stop();completion.close();editorDiagnostics.close();super.dispose();}
 }

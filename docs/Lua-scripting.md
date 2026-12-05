@@ -5,6 +5,11 @@ or create scripts in the editor, then choose **run all / restart**. the list sho
 each script and its status. selecting a script opens its editor, output and
 errors. **clear selected log** affects only that script.
 
+press **ctrl+space** to complete lua library functions, kerneln64 api calls,
+and named functions declared in the open script. the selected item shows its
+arguments. use the arrow keys and **enter** or **tab** to insert the call.
+inside an existing call, **ctrl+space** can show its argument signature.
+
 the editor shows line numbers and checks lua syntax as you type. it marks the
 first line reported by the parser in red and shows the explanation in
 **errors**. click a source location in **errors**, or press enter on that line,
@@ -18,6 +23,11 @@ with a linker map selected under **settings > rom maps**, hover over a
 hexadecimal address such as `0x80246000` for two seconds to see the function
 name, offset, and object file. addresses without a matching symbol show
 **unknown address**.
+
+with an sm64 rom loaded, the same hover can identify packed sound arguments
+without a map. it shows the sound name, bank, id, priority, and playback flags.
+for example, `0x38728081` is a variant of `SOUND_GENERAL_BOING3` with discrete
+playback and fixed pitch.
 
 **run / restart selected** starts the selected editor text and uses the order
 shown in the list for frame callbacks and overlapping controller overrides.

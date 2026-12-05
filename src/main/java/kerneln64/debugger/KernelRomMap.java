@@ -124,8 +124,14 @@ final class KernelRomMap {
     }
 
     String describeAddress(int address) {
-        int p = (address & 0xC0000000) == 0x80000000 ? address & 0x1FFFFFFF : address;
+        int p = addressOffset(address);
         return format(address, resolveOffset(p), p);
+    }
+
+    Symbol addressSymbol(int address) { return resolveOffset(addressOffset(address)); }
+
+    private static int addressOffset(int address) {
+        return (address & 0xC0000000) == 0x80000000 ? address & 0x1FFFFFFF : address;
     }
 
     private Symbol resolveOffset(int p) {

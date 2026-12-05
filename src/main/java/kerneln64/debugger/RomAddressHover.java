@@ -9,6 +9,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -34,14 +35,19 @@ public final class RomAddressHover {
     private RomAddressHover() {}
 
     public static void text(JTextComponent component, BooleanSupplier valid, boolean acceptBareHex) {
-        install(component, valid, point -> textAddress(component, point, acceptBareHex ? DEBUG : LUA));
+        text(component, valid, acceptBareHex, null);
+    }
+
+    public static void text(JTextComponent component, BooleanSupplier valid, boolean acceptBareHex,
+            BiFunction<Integer, Point, String> alternative) {
+        install(component, valid, point -> textAddress(component, point, acceptBareHex ? DEBUG : LUA), alternative);
     }
 
     public static void table(JTable table, BooleanSupplier valid, TableAddress address) {
         install(table, valid, point -> {
             int row = table.rowAtPoint(point), column = table.columnAtPoint(point);
             return row < 0 || column < 0 ? null : address.at(table.convertRowIndexToModel(row), table.convertColumnIndexToModel(column));
-        });
+        }, null);
     }
 
     @FunctionalInterface
@@ -86,8 +92,9 @@ public final class RomAddressHover {
         return null;
     }
 
-    private static void install(JComponent component, BooleanSupplier valid, Function<Point, Integer> lookup) {
-        var hover = new Hover(component, valid, lookup);
+    private static void install(JComponent component, BooleanSupplier valid, Function<Point, Integer> lookup,
+            BiFunction<Integer, Point, String> alternative) {
+        var hover = new Hover(component, valid, lookup, alternative);
         component.addMouseListener(hover);
         component.addMouseMotionListener(hover);
         component.addHierarchyListener(event -> {
@@ -102,16 +109,19 @@ public final class RomAddressHover {
         private final JComponent component;
         private final BooleanSupplier valid;
         private final Function<Point, Integer> lookup;
+        private final BiFunction<Integer, Point, String> alternative;
         private final Timer delay, visibleCheck;
         private Integer address;
         private String hash;
         private KernelRomMap map;
         private Popup popup;
 
-        Hover(JComponent component, BooleanSupplier valid, Function<Point, Integer> lookup) {
+        Hover(JComponent component, BooleanSupplier valid, Function<Point, Integer> lookup,
+                BiFunction<Integer, Point, String> alternative) {
             this.component = component;
             this.valid = valid;
             this.lookup = lookup;
+            this.alternative = alternative;
             delay = new Timer(DELAY_MS, event -> show());
             delay.setRepeats(false);
             visibleCheck = new Timer(150, event -> {
@@ -149,9 +159,11 @@ public final class RomAddressHover {
             if (!stillOverAddress()) { clear(); return; }
             Point mouse = component.getMousePosition();
             if (mouse == null) { clear(); return; }
+            String label = alternative != null && (map == null || map.addressSymbol(address) == null)
+                ? alternative.apply(address, mouse) : null;
             SwingUtilities.convertPointToScreen(mouse, component);
             JToolTip tip = component.createToolTip();
-            tip.setTipText(details(hash, address));
+            tip.setTipText(label == null ? details(hash, address) : label);
             popup = PopupFactory.getSharedInstance().getPopup(component, tip, mouse.x + 12, mouse.y + 18);
             popup.show();
             visibleCheck.start();
