@@ -2,6 +2,9 @@ package kerneln64.scripting;
 
 import kerneln64.Main;
 import kerneln64.debugger.RomAddressHover;
+import kerneln64.ui.CodeTextArea;
+import kerneln64.ui.ToolColors;
+import kerneln64.ui.ToolColors.Role;
 import java.awt.*;
 import java.nio.file.*;
 import java.util.*;
@@ -39,7 +42,10 @@ public final class LuaConsoleDialog extends JDialog {
     }
     private final DefaultListModel<Document> documents=new DefaultListModel<>();
     private final JList<Document> list=new JList<>(documents);
-    private final JTextArea editor=new JTextArea(18,70),output=new JTextArea(8,70),errors=new JTextArea(8,70);
+    private final CodeTextArea editor = new CodeTextArea(18, 70, LuaSyntaxColors::spans);
+    private final JTextArea output = new JTextArea(8, 70);
+    private final CodeTextArea errors = new CodeTextArea(8, 70, value -> value.isEmpty() ? List.of()
+        : List.of(new CodeTextArea.Span(0, value.length(), Role.ERROR)));
     private final JPanel findBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
     private final JTextField findField = new JTextField(18);
     private final JLabel findStatus = new JLabel();
@@ -101,6 +107,9 @@ public final class LuaConsoleDialog extends JDialog {
     private LuaConsoleDialog(){
         super(Main.hMainWindow,"KernelN64 Lua Scripting",false);setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         editor.setFont(new Font(Font.MONOSPACED,Font.PLAIN,13));output.setFont(editor.getFont());errors.setFont(editor.getFont());output.setEditable(false);errors.setEditable(false);
+        editor.setMargin(new Insets(6, 8, 6, 8));
+        output.setMargin(editor.getMargin());
+        errors.setMargin(editor.getMargin());
         RomAddressHover.text(editor, () -> Main.cpu != null && Main.cpu.running, false);
         for(Document doc:remembered)documents.addElement(doc);
         for(var script:LuaScripts.definitions())if(!contains(script.id()))documents.addElement(new Document(script));
@@ -109,7 +118,16 @@ public final class LuaConsoleDialog extends JDialog {
         list.setCellRenderer(new DefaultListCellRenderer(){
             @Override public Component getListCellRendererComponent(JList<?> l,Object value,int index,boolean chosen,boolean focus){
                 JLabel label=(JLabel)super.getListCellRendererComponent(l,value,index,chosen,focus);Document doc=(Document)value;
-                var snapshot=snapshots.get(doc.id);label.setText(doc.name+" - "+(snapshot==null?"Ready":statusLabel(snapshot.status())));return label;
+                var snapshot=snapshots.get(doc.id);label.setText(doc.name+" - "+(snapshot==null?"Ready":statusLabel(snapshot.status())));
+                if (!chosen && snapshot != null) {
+                    Role color = switch (snapshot.status()) {
+                        case "running" -> Role.STRING;
+                        case "script error", "execution limit reached" -> Role.ERROR;
+                        default -> Role.MUTED;
+                    };
+                    label.setForeground(color.on(label.getBackground()));
+                }
+                return label;
             }
         });
         list.addListSelectionListener(e->{if(!e.getValueIsAdjusting())select();});
@@ -139,6 +157,11 @@ public final class LuaConsoleDialog extends JDialog {
         actions.add(files);actions.add(runs);actions.add(selectedActions);add(actions,BorderLayout.NORTH);
         JTabbedPane logs=new JTabbedPane();logs.addTab("Output",new JScrollPane(output));logs.addTab("Errors",new JScrollPane(errors));
         JTable watchTable = new JTable(watches);
+        ToolColors.table(watchTable, (row, column, value) -> switch (column) {
+            case 1 -> Role.NUMBER;
+            case 2 -> Role.MUTED;
+            default -> null;
+        });
         watchTable.setFillsViewportHeight(true);
         logs.addTab("Watches", new JScrollPane(watchTable));
         JPanel editorPane = new JPanel(new BorderLayout());

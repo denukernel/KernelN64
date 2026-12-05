@@ -3,6 +3,8 @@ import kerneln64.cpu.Cpu;
 import kerneln64.ui.HostMessages;
 import kerneln64.memory.Memory;
 import kerneln64.Main;
+import kerneln64.ui.ToolColors;
+import kerneln64.ui.ToolColors.Role;
 
 
 import java.awt.*;
@@ -27,6 +29,7 @@ public final class MemorySearchDialog extends JDialog {
     public MemorySearchDialog() {
         super(Main.hMainWindow, "Memory Search — RDRAM", false);
         cpu = Main.cpu;
+        ToolColors.table(table, (row, column, value) -> column == 0 ? Role.ADDRESS : column == 2 ? Role.NUMBER : null);
         RomAddressHover.table(table, () -> Main.cpu == cpu && cpu != null && cpu.running,
             (row, column) -> column == 0 ? RomAddressHover.hex(model.getValueAt(row, 0).toString()) : null);
         JPanel controls = new JPanel(); controls.add(width); controls.add(comparison); controls.add(value); controls.add(start); controls.add(refine);

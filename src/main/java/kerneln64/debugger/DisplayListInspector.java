@@ -5,6 +5,8 @@ import java.nio.ByteBuffer;
 import java.util.*;
 import java.lang.reflect.*;
 import kerneln64.state.GraphicsState;
+import kerneln64.ui.CodeTextArea;
+import kerneln64.ui.ToolColors.Role;
 /** Bounded immutable command snapshots from both HLE decoders (including D3D11). */
 public final class DisplayListInspector {
  private record Command(int address,int w0,int w1,int depth,String name,String state,TextureSnapshot texture,
@@ -75,7 +77,19 @@ public final class DisplayListInspector {
     displayed = drawOnly.isSelected() ? commands.stream().filter(Command::draw).toList() : commands;
     list.setListData(displayed.stream().map(Command::label).toArray(String[]::new));
  }
- public static void show(){if(window!=null){window.toFront();return;}window=new JFrame("Display List Inspector");kerneln64.AppInfo.brandToolWindow(window,"Display List Inspector");list=new JList<>();details=new JTextArea();details.setEditable(false);preview=new JLabel("Select a command and tile");status=new JLabel("Capture a frame while emulation runs");
+ public static void show(){if(window!=null){window.toFront();return;}window=new JFrame("Display List Inspector");kerneln64.AppInfo.brandToolWindow(window,"Display List Inspector");list=new JList<>();details=new CodeTextArea(0,0,DebuggerColors::diagnosis);details.setEditable(false);preview=new JLabel("Select a command and tile");status=new JLabel("Capture a frame while emulation runs");
+  details.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+  list.setFont(details.getFont());
+  list.setCellRenderer(new DefaultListCellRenderer() {
+      @Override public Component getListCellRendererComponent(JList<?> owner, Object value, int index,
+              boolean selected, boolean focus) {
+          super.getListCellRendererComponent(owner, value, index, selected, focus);
+          if (!selected && index >= 0 && index < displayed.size()) {
+              setForeground((displayed.get(index).draw() ? Role.FUNCTION : Role.ADDRESS).on(getBackground()));
+          }
+          return this;
+      }
+  });
   JComboBox<Integer> tile=new JComboBox<>(new Integer[]{0,1,2,3,4,5,6,7});
   drawOnly = new JCheckBox("Draws only");
   rawTmem = new JCheckBox("Raw TMEM");

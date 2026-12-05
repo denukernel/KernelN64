@@ -3,6 +3,7 @@ import kerneln64.hardware.Audio;
 import kerneln64.ui.CoreOptions;
 import kerneln64.cpu.Cpu;
 import kerneln64.ui.SettingsDialog;
+import kerneln64.ui.CodeTextArea;
 import kerneln64.Main;
 
 
@@ -15,16 +16,16 @@ import javax.swing.*;
 public final class KernelThreadDialog extends JDialog {
     private static KernelThreadDialog current;
     public static volatile boolean monitorOpen;
-    private final JTextArea display = new JTextArea(19, 118);
+    private final CodeTextArea display = new CodeTextArea(19, 118, DebuggerColors::diagnosis);
     private final JCheckBox generic = new JCheckBox("Generic libultra (Experimental)");
     private final JCheckBox pauseOnFreeze = new JCheckBox("Pause on Thread 4 Audio Fault/Stall", CoreOptions.pauseOnAudioHandshake);
     private final JCheckBox pauseOnFault = new JCheckBox("Pause on Any Kernel Thread Fault", CoreOptions.pauseOnKernelFault);
     private boolean displayedAutoPause;
     private final Timer timer;
-    private final JTextArea inspection = new JTextArea(16, 100);
+    private final CodeTextArea inspection = new CodeTextArea(16, 100, DebuggerColors::diagnosis);
     private final JScrollPane inspectionScroll = new JScrollPane(inspection);
     private final JScrollPane displayScroll = new JScrollPane(display);
-    private final JTextArea audio = new JTextArea(19, 118);
+    private final CodeTextArea audio = new CodeTextArea(19, 118, DebuggerColors::diagnosis);
     private final JScrollPane audioScroll = new JScrollPane(audio);
     private final JTabbedPane tabs = new JTabbedPane();
     private final JLabel freshness = new JLabel("Waiting for a CPU snapshot");
@@ -49,13 +50,10 @@ public final class KernelThreadDialog extends JDialog {
         if (!rescan) generic.setSelected(KernelThreadMonitor.active.generic);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         display.setEditable(false); display.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-        display.setBackground(new Color(18, 24, 30)); display.setForeground(new Color(183, 231, 200));
         display.setMargin(new Insets(12, 12, 12, 12));
         inspection.setEditable(false); inspection.setFont(display.getFont());
-        inspection.setBackground(display.getBackground()); inspection.setForeground(display.getForeground());
         inspection.setMargin(display.getMargin());
         audio.setEditable(false); audio.setFont(display.getFont());
-        audio.setBackground(display.getBackground()); audio.setForeground(display.getForeground());
         audio.setMargin(display.getMargin());
         RomAddressHover.text(display, () -> owner != null && owner == Main.cpu && owner.running, true);
         RomAddressHover.text(inspection, () -> owner != null && owner == Main.cpu && owner.running, true);
@@ -126,7 +124,7 @@ public final class KernelThreadDialog extends JDialog {
                     String warning = cpu.progressWatch.report();
                     freshness.setText("STALE - CPU has not serviced the snapshot request for over 2 seconds.");
                     if (!warning.isEmpty()) {
-                        audio.setText(warning);
+                        if (!warning.equals(audio.getText())) audio.setText(warning);
                         tabs.setTitleAt(1, "Thread Diagnosis (!)");
                     }
                 }

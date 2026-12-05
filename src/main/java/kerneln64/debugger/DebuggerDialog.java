@@ -5,6 +5,9 @@ import kerneln64.ui.HostMessages;
 import kerneln64.memory.Memory;
 import kerneln64.cpu.Registers;
 import kerneln64.ui.SettingsDialog;
+import kerneln64.ui.CodeTextArea;
+import kerneln64.ui.ToolColors;
+import kerneln64.ui.ToolColors.Role;
 import kerneln64.Main;
 
 
@@ -36,7 +39,7 @@ public final class DebuggerDialog extends JDialog {
     private final DefaultTableModel memory;
     private final DefaultListModel<String> breaks = new DefaultListModel<>();
     private final JList<String> breakpointList = new JList<>(breaks);
-    private final JTextArea trace = new JTextArea();
+    private final CodeTextArea trace = new CodeTextArea(0, 0, DebuggerColors::trace);
     private final JTable codeTable = new JTable(code), registerTable = new JTable(registers), memoryTable;
     private final JTabbedPane tabs = new JTabbedPane();
     private final javax.swing.Timer refresh;
@@ -82,7 +85,8 @@ public final class DebuggerDialog extends JDialog {
         codeTable.getColumnModel().getColumn(2).setPreferredWidth(85);
         codeTable.getColumnModel().getColumn(3).setPreferredWidth(360);commands.add(split,BorderLayout.CENTER);tabs.addTab("Commands",commands);
         JTable cp0Table = new JTable(cp0);
-        tabs.addTab("CPU Registers",new JScrollPane(cp0Table)); tabs.addTab("FPU Registers",new JScrollPane(new JTable(fpr)));
+        JTable fprTable = new JTable(fpr);
+        tabs.addTab("CPU Registers",new JScrollPane(cp0Table)); tabs.addTab("FPU Registers",new JScrollPane(fprTable));
         String[] columns=new String[18];columns[0]="Address";for(int i=0;i<16;i++)columns[i+1]=String.format("%X",i);columns[17]="ASCII";
         memory=new DefaultTableModel(columns,0) {
             public boolean isCellEditable(int row,int col){return col>0 && col<17 && cpu.debugger.paused;}
@@ -112,6 +116,23 @@ public final class DebuggerDialog extends JDialog {
         JPanel tracePanel=new JPanel(new BorderLayout());tracePanel.add(tracing,BorderLayout.NORTH);tracePanel.add(new JScrollPane(trace),BorderLayout.CENTER);
         tracing.addActionListener(e->{boolean selected=tracing.isSelected();action(()->cpu.debugger.tracing=selected);});tabs.addTab("Trace",tracePanel);
         for(JTable table:new JTable[]{codeTable,memoryTable}){table.setFont(new Font(Font.MONOSPACED,Font.PLAIN,12));table.setRowHeight(20);}
+        ToolColors.table(codeTable, (row, column, value) -> switch (column) {
+            case 0 -> ">".equals(value) ? Role.STRING : Role.ERROR;
+            case 1 -> ">".equals(code.getValueAt(row, 0)) ? Role.STRING : Role.ADDRESS;
+            case 2 -> "????????".equals(value) ? Role.ERROR : Role.MUTED;
+            case 3 -> DebuggerColors.instruction(value.toString());
+            default -> null;
+        });
+        ToolColors.table(memoryTable, (row, column, value) -> {
+            if (column == 0) return Role.ADDRESS;
+            if (column == 17) return Role.STRING;
+            if ("??".equals(value)) return Role.ERROR;
+            return "00".equals(value) ? Role.MUTED : Role.NUMBER;
+        });
+        ToolColors.table(registerTable, (row, column, value) -> column == 0 ? Role.FUNCTION : Role.NUMBER);
+        ToolColors.table(cp0Table, (row, column, value) -> column == 0 ? Role.FUNCTION
+            : (row == 8 || row == 14 || row == 30) ? Role.ADDRESS : Role.NUMBER);
+        ToolColors.table(fprTable, (row, column, value) -> column == 0 ? Role.FUNCTION : Role.NUMBER);
         RomAddressHover.table(codeTable, this::viewingRom, (row, column) ->
             column == 1 || column == 3 ? RomAddressHover.hex(code.getValueAt(row, 1).toString()) : null);
         RomAddressHover.table(memoryTable, this::viewingRom, (row, column) ->
@@ -189,7 +210,9 @@ public final class DebuggerDialog extends JDialog {
             updating=true;try{fill(code,data[0]);if(selectedAddress!=null)for(int row=0;row<code.getRowCount();row++)if(selectedAddress.equals(code.getValueAt(row,1)))codeTable.setRowSelectionInterval(row,row);
                 if(!registerTable.isEditing())fill(registers,data[1]);fill(cp0,data[2]);fill(fpr,data[3]);if(!memoryTable.isEditing()){fill(memory,data[4]);displayedMemory=requestedMemory;}
                 int selected=breakpointList.getSelectedIndex();breaks.clear();for(Object row:(java.util.List<?>)data[5])breaks.addElement(row.toString());if(selected<breaks.size())breakpointList.setSelectedIndex(selected);
-                trace.setText((String)data[6]);if(followPc)codeAddress.setText(String.format("%08X",(Integer)data[7]));status.setText((String)data[8]);
+                String recorded = (String) data[6];
+                if (!recorded.equals(trace.getText())) trace.setText(recorded);
+                if(followPc)codeAddress.setText(String.format("%08X",(Integer)data[7]));status.setText((String)data[8]);
             }finally{updating=false;}
         }));
     }
