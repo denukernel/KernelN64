@@ -219,6 +219,7 @@ public final class RomLifecycle {
         });
         currentRomHash = cached && restartHash != null ? restartHash : SaveStates.romHash(rom.data);
         restartHash = currentRomHash;
+        kerneln64.debugger.RomMapPreferences.restore(currentRomHash);
         cheats.setFirmware(GameSharkCartridge.isFirmware(rom.data));
         CheatDialog.closeForRomChange();
         decompCheats=null;decompCheatsRejected=false;

@@ -81,7 +81,8 @@ public final class DebuggerDialog extends JDialog {
         codeTable.getColumnModel().getColumn(1).setPreferredWidth(85);
         codeTable.getColumnModel().getColumn(2).setPreferredWidth(85);
         codeTable.getColumnModel().getColumn(3).setPreferredWidth(360);commands.add(split,BorderLayout.CENTER);tabs.addTab("Commands",commands);
-        tabs.addTab("CPU Registers",new JScrollPane(new JTable(cp0))); tabs.addTab("FPU Registers",new JScrollPane(new JTable(fpr)));
+        JTable cp0Table = new JTable(cp0);
+        tabs.addTab("CPU Registers",new JScrollPane(cp0Table)); tabs.addTab("FPU Registers",new JScrollPane(new JTable(fpr)));
         String[] columns=new String[18];columns[0]="Address";for(int i=0;i<16;i++)columns[i+1]=String.format("%X",i);columns[17]="ASCII";
         memory=new DefaultTableModel(columns,0) {
             public boolean isCellEditable(int row,int col){return col>0 && col<17 && cpu.debugger.paused;}
@@ -111,6 +112,20 @@ public final class DebuggerDialog extends JDialog {
         JPanel tracePanel=new JPanel(new BorderLayout());tracePanel.add(tracing,BorderLayout.NORTH);tracePanel.add(new JScrollPane(trace),BorderLayout.CENTER);
         tracing.addActionListener(e->{boolean selected=tracing.isSelected();action(()->cpu.debugger.tracing=selected);});tabs.addTab("Trace",tracePanel);
         for(JTable table:new JTable[]{codeTable,memoryTable}){table.setFont(new Font(Font.MONOSPACED,Font.PLAIN,12));table.setRowHeight(20);}
+        RomAddressHover.table(codeTable, this::viewingRom, (row, column) ->
+            column == 1 || column == 3 ? RomAddressHover.hex(code.getValueAt(row, 1).toString()) : null);
+        RomAddressHover.table(memoryTable, this::viewingRom, (row, column) ->
+            column <= 16 ? displayedMemory + row * 16 + Math.max(0, column - 1) : null);
+        RomAddressHover.table(registerTable, this::viewingRom, (row, column) -> {
+            if (column != 1) return null;
+            Integer address = RomAddressHover.hex(registers.getValueAt(row, column).toString());
+            return address != null && (address & 0xC0000000) == 0x80000000 ? address : null;
+        });
+        RomAddressHover.table(cp0Table, this::viewingRom, (row, column) ->
+            column == 1 && (row == 8 || row == 14 || row == 30)
+                ? RomAddressHover.hex(cp0.getValueAt(row, column).toString()) : null);
+        RomAddressHover.text(codeAddress, this::viewingRom, true);
+        RomAddressHover.text(memoryAddress, this::viewingRom, true);
         add(tabs,BorderLayout.CENTER);
         JPanel footer=new JPanel(new GridLayout(2,1));footer.add(status);footer.add(new JLabel("F2: Step    F3: Step Over    F5: Run    F6: Break. Branch steps include their delay slot."));add(footer,BorderLayout.SOUTH);
         bind("F2",()->action(cpu.debugger::step));bind("F3",()->((JButton)toolbar.getComponent(3)).doClick());bind("F5",()->action(cpu.debugger::resume));bind("F6",()->action(()->cpu.debugger.pause("Paused by debugger")));
@@ -121,6 +136,7 @@ public final class DebuggerDialog extends JDialog {
     private static DefaultTableModel readOnly(String... names){return new DefaultTableModel(names,0){public boolean isCellEditable(int r,int c){return false;}};}
     private static String clean(String value){return value.trim().replaceFirst("^(0[xX]|\\$)","");}
     private static int hex(String value){return Integer.parseUnsignedInt(clean(value),16);}
+    private boolean viewingRom() { return Main.cpu == cpu && cpu.running; }
     private void guard(){if(Main.cpu!=cpu || !cpu.running)throw new IllegalStateException("ROM changed or stopped. Reopen the debugger.");}
     private static void button(JPanel panel,String text,Runnable action){JButton b=new JButton(text);b.addActionListener(e->action.run());panel.add(b);}
     private void bind(String key,Runnable action){getRootPane().registerKeyboardAction(e->action.run(),KeyStroke.getKeyStroke(key),JComponent.WHEN_IN_FOCUSED_WINDOW);}

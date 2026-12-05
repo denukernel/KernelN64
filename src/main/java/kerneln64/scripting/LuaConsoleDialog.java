@@ -1,6 +1,7 @@
 package kerneln64.scripting;
 
 import kerneln64.Main;
+import kerneln64.debugger.RomAddressHover;
 import java.awt.*;
 import java.nio.file.*;
 import java.util.*;
@@ -100,6 +101,7 @@ public final class LuaConsoleDialog extends JDialog {
     private LuaConsoleDialog(){
         super(Main.hMainWindow,"KernelN64 Lua Scripting",false);setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         editor.setFont(new Font(Font.MONOSPACED,Font.PLAIN,13));output.setFont(editor.getFont());errors.setFont(editor.getFont());output.setEditable(false);errors.setEditable(false);
+        RomAddressHover.text(editor, () -> Main.cpu != null && Main.cpu.running, false);
         for(Document doc:remembered)documents.addElement(doc);
         for(var script:LuaScripts.definitions())if(!contains(script.id()))documents.addElement(new Document(script));
         if(documents.isEmpty())documents.addElement(new Document("editor.lua","-- each script has its own globals and callbacks\nprint(emu.romname())\nevent.onframe(function(frame)\n    if frame % 60 == 0 then print(\"frame\", frame) end\nend)\n"));

@@ -83,12 +83,17 @@ sm64 graphics tasks. an unresponsive cpu thread report includes its host stack.
 these warnings identify where progress stopped. intentional pauses suspend the
 stall checks.
 
-choose **select rom map** in the thread monitor and open the GNU linker
-`.map` from the exact build of the loaded rom. the selection stays bound to
-that rom hash for the current emulator session. a map can include a
+open **settings > rom maps**, choose **select rom map**, then apply the GNU
+linker `.map` from the exact build of the loaded rom. kerneln64 remembers the
+last map folder and reloads the approved file when the same rom opens again.
+select the map again if its contents change. a map can include a
 `# rom-sha256: <64 hex digits>` line using the normalized rom sha-256. the
 monitor rejects a different hash. without this line it asks you to confirm
 that the map comes from the matching build.
+
+hover for two seconds over an address in the lua editor, debugger disassembly,
+hex view, memory search, or thread monitor for the function, offset, and
+contributing object file. unresolved addresses show **unknown address**.
 
 thread diagnosis uses the saved exception context, including the faulting
 instruction in a branch delay slot. a selected thread also shows a trace

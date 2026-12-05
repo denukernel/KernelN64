@@ -1,9 +1,16 @@
 package kerneln64.debugger;
 
 import java.io.IOException;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.NavigableMap;
 import java.util.TreeMap;
@@ -23,13 +30,15 @@ final class KernelRomMap {
     private final NavigableMap<Integer, Symbol> symbols;
     final String romHash;
     final String name;
+    final String fingerprint;
     final boolean verified;
 
-    private KernelRomMap(NavigableMap<Integer, Symbol> symbols, String romHash, String name, boolean verified) {
+    private KernelRomMap(NavigableMap<Integer, Symbol> symbols, String romHash, String name, boolean verified, String fingerprint) {
         this.symbols = symbols;
         this.romHash = romHash;
         this.name = name;
         this.verified = verified;
+        this.fingerprint = fingerprint;
     }
 
     static KernelRomMap current(String hash) {
@@ -48,7 +57,11 @@ final class KernelRomMap {
         Section section = null;
         String wrapped = "";
         boolean verified = false;
-        try (var reader = Files.newBufferedReader(file)) {
+        MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException error) { throw new IOException(error); }
+        try (var inputStream = new DigestInputStream(Files.newInputStream(file), digest);
+                var reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8.newDecoder()))) {
             for (String line; (line = reader.readLine()) != null;) {
                 String trimmed = line.strip();
                 var hash = HASH.matcher(line);
@@ -82,7 +95,8 @@ final class KernelRomMap {
         }
         addBlock(symbols, block);
         if (symbols.isEmpty()) throw new IOException("Map has no supported GNU linker .text symbols in N64 RDRAM.");
-        return new KernelRomMap(symbols, romHash, file.getFileName().toString(), verified);
+        return new KernelRomMap(symbols, romHash, file.getFileName().toString(), verified,
+            HexFormat.of().formatHex(digest.digest()));
     }
 
     private static long parseSize(String hex) {
@@ -106,16 +120,27 @@ final class KernelRomMap {
 
     Symbol resolve(int pc) {
         if ((pc & 0xC0000003) != 0x80000000) return null;
-        int p = pc & 0x1FFFFFFF;
+        return resolveOffset(pc & 0x1FFFFFFF);
+    }
+
+    String describeAddress(int address) {
+        int p = (address & 0xC0000000) == 0x80000000 ? address & 0x1FFFFFFF : address;
+        return format(address, resolveOffset(p), p);
+    }
+
+    private Symbol resolveOffset(int p) {
         var entry = symbols.floorEntry(p);
         return entry != null && p < entry.getValue().end ? entry.getValue() : null;
     }
 
     String format(int pc) {
-        String address = String.format(Locale.ROOT, "%08X", pc);
-        Symbol symbol = resolve(pc);
-        if (symbol == null) return address + " (unmapped)";
-        return address + " " + symbol.name + "+0x" + Integer.toHexString((pc & 0x1FFFFFFF) - symbol.start)
+        return format(pc, resolve(pc), pc & 0x1FFFFFFF);
+    }
+
+    private static String format(int raw, Symbol symbol, int offset) {
+        String address = String.format(Locale.ROOT, "%08X", raw);
+        if (symbol == null) return address + " (unknown address)";
+        return address + " " + symbol.name + "+0x" + Integer.toHexString(offset - symbol.start)
             + " [" + symbol.object + "]";
     }
 }

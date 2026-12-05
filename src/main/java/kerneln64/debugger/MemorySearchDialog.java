@@ -27,6 +27,8 @@ public final class MemorySearchDialog extends JDialog {
     public MemorySearchDialog() {
         super(Main.hMainWindow, "Memory Search — RDRAM", false);
         cpu = Main.cpu;
+        RomAddressHover.table(table, () -> Main.cpu == cpu && cpu != null && cpu.running,
+            (row, column) -> column == 0 ? RomAddressHover.hex(model.getValueAt(row, 0).toString()) : null);
         JPanel controls = new JPanel(); controls.add(width); controls.add(comparison); controls.add(value); controls.add(start); controls.add(refine);
         width.addActionListener(e -> { search = null; addresses = new int[0]; model.setRowCount(0); refine.setEnabled(false); poke.setEnabled(false); copy.setEnabled(false); });
         comparison.addActionListener(e -> value.setEnabled(comparison.getSelectedIndex() < 4));

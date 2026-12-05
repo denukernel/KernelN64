@@ -1,6 +1,7 @@
 package kerneln64.ui;
 import kerneln64.hardware.Audio;
 import kerneln64.cpu.Cpu;
+import kerneln64.debugger.RomMapSettingsPanel;
 import kerneln64.state.Rewind;
 import kerneln64.hardware.Video;
 import kerneln64.Main;
@@ -26,6 +27,7 @@ public final class SettingsDialog extends JDialog {
     private final JSpinner fastModeVi = new JSpinner(new SpinnerNumberModel(
             FastForwardOptions.targetVi(),FastForwardOptions.MIN_VI,FastForwardOptions.MAX_VI,60));
     private final JComboBox<String>[] plugins;
+    private final RomMapSettingsPanel romMaps = new RomMapSettingsPanel();
     private final JLabel pluginNote = new JLabel("Plugin changes apply to the running game without restarting.");
 
     public static void show(String category) { new SettingsDialog(category).setVisible(true); }
@@ -39,6 +41,7 @@ public final class SettingsDialog extends JDialog {
         setContentPane(content);
         DefaultListModel<String> categories = new DefaultListModel<>();
         categories.addElement("General"); categories.addElement("Plugins");
+        categories.addElement(RomMapSettingsPanel.CATEGORY);
         if (!hideAdvanced.isSelected()) categories.addElement("Advanced");
         JList<String> navigation = new JList<>(categories);
         hideAdvanced.addActionListener(e -> {
@@ -95,6 +98,10 @@ public final class SettingsDialog extends JDialog {
         pluginPage.add(Box.createVerticalStrut(12));
         pluginPage.add(pluginNote);
         pages.add(pluginPage, "Plugins");
+        JPanel mapPage = page("ROM Map Settings");
+        romMaps.setAlignmentX(Component.LEFT_ALIGNMENT);
+        mapPage.add(romMaps);
+        pages.add(mapPage, RomMapSettingsPanel.CATEGORY);
         JPanel advanced = page("Advanced Emulation Settings");
         ram.setSelectedItem(CoreOptions.ramMb);
         JPanel memoryRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
@@ -142,6 +149,11 @@ public final class SettingsDialog extends JDialog {
     private void apply(boolean close) {
         try{fastModeVi.commitEdit();}
         catch(java.text.ParseException error){JOptionPane.showMessageDialog(this,"Choose 120–1200 VI/s.","Fast Mode",JOptionPane.ERROR_MESSAGE);return;}
+        try { romMaps.apply(); }
+        catch (IllegalStateException error) {
+            JOptionPane.showMessageDialog(this, error.getMessage(), "ROM Map", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
         FastForwardOptions.setTargetVi((Integer)fastModeVi.getValue());
         Main.UseAudio = audio.isSelected();
         Main.UseTlb = tlb.isSelected();

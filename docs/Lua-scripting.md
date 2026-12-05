@@ -5,6 +5,11 @@ or create scripts in the editor, then choose **run all / restart**. the list sho
 each script and its status. selecting a script opens its editor, output and
 errors. **clear selected log** affects only that script.
 
+with a linker map selected under **settings > rom maps**, hover over a
+hexadecimal address such as `0x80246000` for two seconds to see the function
+name, offset, and object file. addresses without a matching symbol show
+**unknown address**.
+
 **run / restart selected** starts the selected editor text and uses the order
 shown in the list for frame callbacks and overlapping controller overrides.
 **stop selected** releases only that script's overrides, patches and other
