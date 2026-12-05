@@ -34,6 +34,7 @@ public final class LuaScripts {
         }
     }
     public record ScriptSnapshot(String id,String name,String status,String output,String errors) {}
+    record ConsoleSnapshot(ScriptSnapshot snapshot, Script definition) {}
     public record ScriptStatus(String id,String name,String status) {}
     public record Snapshot(String status,String output) {}
     public static synchronized Snapshot snapshot(){return new Snapshot(active.size()+" script(s) running",String.join("\n",lines));}
@@ -42,13 +43,21 @@ public final class LuaScripts {
     }
     public static synchronized List<ScriptStatus> statuses(){return history.values().stream().map(s->new ScriptStatus(s.id,s.name,s.status)).toList();}
     public static synchronized ScriptSnapshot script(String id){Session s=history.get(id);return s==null?null:new ScriptSnapshot(s.id,s.name,s.status,String.join("\n",s.lines),String.join("\n",s.errors));}
+    static synchronized ConsoleSnapshot consoleSnapshot(String id) {
+        ScriptSnapshot snapshot = script(id);
+        return snapshot == null ? null : new ConsoleSnapshot(snapshot, history.get(id).definition);
+    }
     public static synchronized List<Script> definitions(){return active.stream().map(s->s.definition).toList();}
     public static synchronized void clearLog(){lines.clear();for(Session s:history.values()){s.lines.clear();s.errors.clear();}}
     public static synchronized void clearLog(String id){Session s=history.get(id);if(s!=null){s.lines.clear();s.errors.clear();}}
     private static void append(ArrayDeque<String> buffer,String text){if(buffer.size()==500)buffer.removeFirst();buffer.addLast(text.length()>1024?text.substring(0,1024)+"...":text);}
     static synchronized void log(String text){append(lines,text);}
     static synchronized void log(Session session,String text){append(session.lines,text);append(lines,"["+session.name+"] "+text);}
-    private static synchronized void error(Session session,String text){append(session.errors,text);append(lines,"["+session.name+"] "+text);}
+    private static synchronized void error(Session session,String text){
+        if (session.errors.size() == 500) session.errors.removeFirst();
+        session.errors.addLast(LuaDiagnostics.limitReport(text));
+        append(lines,"["+session.name+"] "+text);
+    }
     public static boolean running(){return !active.isEmpty();}
     public static boolean frameInterpolationEnabled() {
         boolean enabled = false;
@@ -149,7 +158,7 @@ public final class LuaScripts {
             active=List.copyOf(next);
             while(history.size()>64){String oldest=history.entrySet().stream().filter(e->!active.contains(e.getValue())).map(Map.Entry::getKey).findFirst().orElse(null);if(oldest==null)break;history.remove(oldest);}
         }
-        String chunk = script.folder() == null ? session.name : "@" + script.folder().entryName();
+        String chunk = "@" + (script.folder() == null ? session.name : script.folder().entryName());
         session.execute(()->session.globals.load(script.source(),chunk).call());
         pending=true;
     }
@@ -246,7 +255,7 @@ public final class LuaScripts {
         }
         Arrays.fill(session.inputs,null);session.stopRequested=false;session.prints=session.ioCalls=0;session.finishing=true;
         try{if(!session.onStop.isnil()){session.budget.begin(Budget.DEFAULT);session.onStop.call();session.budget.verify();}}
-        catch(RuntimeException|ScriptAbort|StackOverflowError failure){error(session,"onstop: "+failure.getMessage());}
+        catch(RuntimeException|ScriptAbort|StackOverflowError failure){error(session,"onstop: "+LuaDiagnostics.failure(failure));}
         finally{
             try{LuaPatches.release(session);}
             finally{
@@ -307,7 +316,7 @@ public final class LuaScripts {
             if(publishOverlay)overlay.begin();
             try{action.run();budget.verify();if(stopRequested)finish(this,"stopped");else if(publishOverlay)overlay.publish();}
             catch(ScriptAbort failure){if(!stopRequested)error(this,failure.getMessage());finish(this,stopRequested?"stopped":"execution limit reached");}
-            catch(RuntimeException|StackOverflowError failure){error(this,"script error: "+failure.getMessage());finish(this,"script error");}
+            catch(RuntimeException|StackOverflowError failure){error(this,"script error: "+LuaDiagnostics.failure(failure));finish(this,"script error");}
         }
     }
     static final class Budget extends DebugLib {
@@ -323,8 +332,11 @@ public final class LuaScripts {
             deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(limit.millis());
         }
         void verify(){
-            if(remaining<0)throw new ScriptAbort("lua callback exceeded its instruction limit");
-            if(System.nanoTime()>deadline)throw new ScriptAbort("lua callback exceeded its "+limit.millis()+" ms deadline");
+            if(remaining<0)throw limitError("lua callback exceeded its instruction limit");
+            if(System.nanoTime()>deadline)throw limitError("lua callback exceeded its "+limit.millis()+" ms deadline");
+        }
+        private ScriptAbort limitError(String message) {
+            return new ScriptAbort(message + "\n" + traceback(1));
         }
         void hostIo(Runnable action){
             if(session.instructionCallback)throw new LuaError("state operations must run outside an instruction callback");
@@ -333,8 +345,8 @@ public final class LuaScripts {
         }
         @Override public void onInstruction(int pc,Varargs values,int top){
             if(session.stopRequested)throw new ScriptAbort("script stop requested");
-            if(--remaining<0||(remaining&255)==0)verify();
             super.onInstruction(pc,values,top);
+            if(--remaining<0||(remaining&255)==0)verify();
         }
     }
     private LuaScripts(){}

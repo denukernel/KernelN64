@@ -6,6 +6,8 @@ import kerneln64.ui.CodeTextArea;
 import kerneln64.ui.ToolColors;
 import kerneln64.ui.ToolColors.Role;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.nio.file.*;
 import java.util.*;
 import java.util.List;
@@ -44,8 +46,12 @@ public final class LuaConsoleDialog extends JDialog {
     private final JList<Document> list=new JList<>(documents);
     private final CodeTextArea editor = new CodeTextArea(18, 70, LuaSyntaxColors::spans);
     private final JTextArea output = new JTextArea(8, 70);
-    private final CodeTextArea errors = new CodeTextArea(8, 70, value -> value.isEmpty() ? List.of()
-        : List.of(new CodeTextArea.Span(0, value.length(), Role.ERROR)));
+    private final CodeTextArea errors = new CodeTextArea(8, 70, LuaDiagnostics::errorColors);
+    private final JTabbedPane logs = new JTabbedPane();
+    private final LuaEditorDiagnostics editorDiagnostics;
+    private LuaScripts.Script errorSource;
+    private String runtimeErrors = "";
+    private String runtimeErrorsId;
     private final JPanel findBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
     private final JTextField findField = new JTextField(18);
     private final JLabel findStatus = new JLabel();
@@ -155,7 +161,8 @@ public final class LuaConsoleDialog extends JDialog {
         selectedActions.add(boot);
         selectedActions.add(saveBoot);
         actions.add(files);actions.add(runs);actions.add(selectedActions);add(actions,BorderLayout.NORTH);
-        JTabbedPane logs=new JTabbedPane();logs.addTab("Output",new JScrollPane(output));logs.addTab("Errors",new JScrollPane(errors));
+        logs.addTab("Output",new JScrollPane(output));logs.addTab("Errors",new JScrollPane(errors));
+        installErrorLinks();
         JTable watchTable = new JTable(watches);
         ToolColors.table(watchTable, (row, column, value) -> switch (column) {
             case 1 -> Role.NUMBER;
@@ -165,7 +172,9 @@ public final class LuaConsoleDialog extends JDialog {
         watchTable.setFillsViewportHeight(true);
         logs.addTab("Watches", new JScrollPane(watchTable));
         JPanel editorPane = new JPanel(new BorderLayout());
-        editorPane.add(new JScrollPane(editor), BorderLayout.CENTER);
+        JScrollPane editorScroll = LuaLineNumbers.scroll(editor);
+        editorDiagnostics = new LuaEditorDiagnostics(editor, editorScroll);
+        editorPane.add(editorScroll, BorderLayout.CENTER);
         editorPane.add(createFindBar(), BorderLayout.NORTH);
         JSplitPane editSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,editorPane,logs);editSplit.setResizeWeight(.68);
         JScrollPane sidebar=new JScrollPane(list);sidebar.setPreferredSize(new Dimension(250,450));
@@ -333,12 +342,110 @@ public final class LuaConsoleDialog extends JDialog {
         boot.setSelected(enrolled);
         saveBoot.setEnabled(boot.isEnabled() && enrolled);
         Map<String,LuaScripts.ScriptStatus> next=new HashMap<>();for(var snapshot:LuaScripts.statuses())next.put(snapshot.id(),snapshot);snapshots=next;list.repaint();
-        var snapshot=selected==null?null:LuaScripts.script(selected.id);
+        var console = selected == null ? null : LuaScripts.consoleSnapshot(selected.id);
+        var snapshot = console == null ? null : console.snapshot();
         state.setText(statusLabel(LuaScripts.snapshot().status())+" | "+(selected==null?"No script selected":selected.name+" - "+(snapshot==null?"Ready":statusLabel(snapshot.status()))));
         text(output,snapshot==null?"":snapshot.output());
         String bootError = selected == null ? "" : LuaBootScripts.error(hash, selected.id);
-        text(errors,bootError.isEmpty() ? (snapshot == null ? "" : snapshot.errors()) : bootError);
+        String currentRuntime = snapshot == null ? "" : snapshot.errors();
+        String currentId = selected == null ? null : selected.id;
+        if (Objects.equals(runtimeErrorsId, currentId) && !currentRuntime.isEmpty() && !currentRuntime.equals(runtimeErrors))
+            logs.setSelectedIndex(1);
+        runtimeErrorsId = currentId;
+        runtimeErrors = currentRuntime;
+        errorSource = console == null ? null : console.definition();
+        List<String> messages = List.of(LuaDiagnostics.syntaxText(editorDiagnostics.problem()), bootError, currentRuntime);
+        String errorText = String.join("\n\n", messages.stream().filter(message -> !message.isEmpty()).toList());
+        text(errors, errorText);
+        logs.setTitleAt(1, errorText.isEmpty() ? "Errors" : "Errors (!)");
         watches.update(selected == null ? List.of() : LuaScripts.watches(selected.id));
+    }
+
+    private record ErrorLink(int line, String name, String source) {}
+
+    private void installErrorLinks() {
+        errors.setToolTipText("Click a source location, or press Enter on its line, to open it.");
+        var links = new MouseAdapter() {
+            @Override public void mouseMoved(MouseEvent event) {
+                ErrorLink link = errorLink(errorOffset(event.getPoint()));
+                errors.setCursor(Cursor.getPredefinedCursor(link == null ? Cursor.TEXT_CURSOR : Cursor.HAND_CURSOR));
+            }
+
+            @Override public void mouseClicked(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 1)
+                    openErrorLink(errorLink(errorOffset(event.getPoint())));
+            }
+        };
+        errors.addMouseListener(links);
+        errors.addMouseMotionListener(links);
+        errors.registerKeyboardAction(event -> openErrorLink(errorLink(errors.getCaretPosition())),
+            KeyStroke.getKeyStroke("ENTER"), JComponent.WHEN_FOCUSED);
+    }
+
+    private int errorOffset(Point point) {
+        int offset = errors.viewToModel2D(point);
+        if (offset < 0) return -1;
+        try {
+            var bounds = errors.modelToView2D(offset);
+            return bounds != null && point.y >= bounds.getY() && point.y < bounds.getMaxY() ? offset : -1;
+        } catch (BadLocationException ignored) { return -1; }
+    }
+
+    private ErrorLink errorLink(int offset) {
+        if (offset < 0) return null;
+        try {
+            int row = errors.getLineOfOffset(offset);
+            int start = errors.getLineStartOffset(row);
+            String text = errors.getText(start, errors.getLineEndOffset(row) - start);
+            var location = LuaDiagnostics.location(text);
+            if (location == null) return null;
+            if (LuaDiagnostics.isSyntax(location)) {
+                var problem = editorDiagnostics.problem();
+                return row == 0 && problem != null && problem.line() == location.line()
+                    ? new ErrorLink(location.line(), null, null) : null;
+            }
+            if (errorSource == null) return null;
+            LuaModFolder folder = errorSource.folder();
+            if (folder != null) {
+                var nested = LuaDiagnostics.nestedSyntaxLocation(text);
+                String module = nested == null ? null : folder.moduleSource(nested.source());
+                if (module != null) return new ErrorLink(nested.line(), nested.source(), module);
+            }
+            String entry = folder == null ? errorSource.name() : folder.entryName();
+            if (entry.equals(location.source())) {
+                String source = errorSource.source();
+                return new ErrorLink(location.line(), entry, source.equals(editor.getText()) ? null : source);
+            }
+            String module = folder == null ? null : folder.moduleSource(location.source());
+            return module == null ? null : new ErrorLink(location.line(), location.source(), module);
+        } catch (BadLocationException ignored) { return null; }
+    }
+
+    private void openErrorLink(ErrorLink link) {
+        if (link == null) return;
+        if (link.source() == null) {
+            LuaEditorDiagnostics.jump(editor, link.line());
+            return;
+        }
+        var source = new CodeTextArea(24, 85, LuaSyntaxColors::spans);
+        source.setEditable(false);
+        source.setFont(editor.getFont());
+        source.setMargin(editor.getMargin());
+        source.setText(link.source());
+        var viewer = new JDialog(this, link.name() + " — Source from Run", false);
+        viewer.setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        viewer.add(LuaLineNumbers.scroll(source));
+        viewer.getRootPane().registerKeyboardAction(event -> viewer.dispose(),
+            KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        viewer.pack();
+        viewer.setLocationRelativeTo(this);
+        if (isStreamerMode() && !applyCaptureAffinity(viewer)) {
+            viewer.dispose();
+            failure(new IllegalStateException("Windows could not exclude the Lua source viewer from screen capture."));
+            return;
+        }
+        viewer.setVisible(true);
+        LuaEditorDiagnostics.jump(source, link.line());
     }
     private static final class WatchTableModel extends AbstractTableModel {
         private static final List<String> COLUMNS = List.of("Label", "Current", "Previous");
@@ -467,5 +574,5 @@ public final class LuaConsoleDialog extends JDialog {
     }
     private void help(){showPrompt("Each script has independent globals, callbacks, output and errors.\nRun All / Restart starts the list together; Stop All stops every script.\nRun Saved Group loads and starts a saved group explicitly.\n\nAdd Mod Folder loads one entry script with its folder assets.\nmod.require(path), mod.read_bin(path), mod.patch_bin(address, path, offset, count)\n\nevent.onframe(fn), event.onloadstate(fn), event.onstop(fn)\nemu.pause(), resume(), stop() (stops only the calling script)\njoypad.set(table, port), get(port), clear(port)\n\nLater scripts override the same input fields. Memory writes run in list order.\nSee docs/Lua-scripting.md for the full API.","Lua Scripting",JOptionPane.INFORMATION_MESSAGE,JOptionPane.DEFAULT_OPTION);}
     private void failure(Exception error){Throwable cause=error instanceof ExecutionException&&error.getCause()!=null?error.getCause():error;showPrompt(cause.getMessage(),"Lua Scripting",JOptionPane.ERROR_MESSAGE,JOptionPane.DEFAULT_OPTION);}
-    @Override public void dispose(){saveEdit();remembered=new ArrayList<>();for(int i=0;i<documents.size();i++)remembered.add(documents.get(i));timer.stop();super.dispose();}
+    @Override public void dispose(){saveEdit();remembered=new ArrayList<>();for(int i=0;i<documents.size();i++)remembered.add(documents.get(i));timer.stop();editorDiagnostics.close();super.dispose();}
 }

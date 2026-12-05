@@ -95,6 +95,7 @@ public final class LuaModFolder {
 
     String entrySource() { return sources.get(entry); }
     String entryName() { return entry; }
+    String moduleSource(String name) { return sources.get(name); }
     Path root() { return root; }
 
     void install(LuaScripts.Session session) {

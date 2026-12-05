@@ -5,6 +5,15 @@ or create scripts in the editor, then choose **run all / restart**. the list sho
 each script and its status. selecting a script opens its editor, output and
 errors. **clear selected log** affects only that script.
 
+the editor shows line numbers and checks lua syntax as you type. it marks the
+first line reported by the parser in red and shows the explanation in
+**errors**. click a source location in **errors**, or press enter on that line,
+to jump to it.
+
+uncaught runtime errors show the lua call stack. clicking a frame from a mod
+module or an older version of the script opens the source from that run in a
+read-only viewer.
+
 with a linker map selected under **settings > rom maps**, hover over a
 hexadecimal address such as `0x80246000` for two seconds to see the function
 name, offset, and object file. addresses without a matching symbol show
