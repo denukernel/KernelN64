@@ -38,17 +38,21 @@ public final class KernelThreadMonitor {
     private final Memory memory;
     private final boolean sm64;
     final boolean generic;
+    private final String romHash;
     private KernelThreadReader.Scheduler scheduler;
+    private KernelThreadReader.Scheduler lastValidated;
     private final Map<Integer, Long> samples = new HashMap<>();
     private int previousFrame;
     private long total, started, lastDiscovery, previousAudio;
     private final KernelAudioHandshake handshake = new KernelAudioHandshake();
     private int gameThread;
     private String audioStatus = "";
+    private volatile String savedFaultEvidence = "";
     private boolean pauseOnFreeze, pauseTriggered;
     private boolean pauseOnFault;
     private final Set<KernelThreadHealth.Fault> handledFaults = new HashSet<>();
     private String capturedFreeze;
+    private String capturedHandshake;
     private long nextBackgroundSnapshot;
     void setPauseOnFreeze(boolean enabled) {
         if (enabled != pauseOnFreeze) pauseTriggered = false;
@@ -65,16 +69,24 @@ public final class KernelThreadMonitor {
         if (scheduler != null) {
             for (int i = 0; i < scheduler.threads().size(); i++) rows.put(4 + i, scheduler.threads().get(i).address());
         }
+        if (selected == 0 && scheduler != null) {
+            selected = scheduler.faulted();
+            if (selected == 0) selected = scheduler.threads().stream()
+                .filter(thread -> (thread.flags() & 2) != 0).mapToInt(KernelThreadReader.ThreadInfo::address)
+                .findFirst().orElse(0);
+        }
         return new View(text, Map.copyOf(rows), scheduler == null ? "No validated scheduler available."
-            : KernelThreadInspection.read(memory.RDRAM, scheduler, selected, cpu), scheduler == null ? "Waiting for a validated scheduler." : audioStatus);
+            : KernelThreadInspection.read(memory.RDRAM, scheduler, selected, cpu, KernelRomMap.current(romHash)),
+            audioStatus);
     }
     KernelThreadMonitor(Cpu cpu, Memory memory, boolean generic) {
         this.cpu = cpu; this.memory = memory; this.generic = generic;
+        romHash = Main.currentRomHash;
         sm64 = Sm64Compatibility.detect(memory.rom).family();
         reset(System.nanoTime());
     }
     private void sample() {
-        if (scheduler != null) {
+        if (scheduler != null && !scheduler.partial()) {
             int p = KernelThreadReader.physical(memory.RDRAM, scheduler.address(), 24);
             if (p >= 0) {
                 int running = memory.RDRAM.getInt(p + 16);
@@ -92,17 +104,49 @@ public final class KernelThreadMonitor {
     }
     String snapshot(boolean rescan) {
         long now = System.nanoTime();
-        if (!sm64 && !generic) return "No SM64 profile detected.\n\nEnable Generic libultra to try structural discovery for another game.\nNo guest data is modified.";
-        if (rescan) { scheduler = null; lastDiscovery = 0; pauseTriggered = false; handledFaults.clear(); capturedFreeze = null; reset(now); }
-        if (scheduler != null) scheduler = KernelThreadReader.read(memory.RDRAM, scheduler.address());
-        if (scheduler == null && now - lastDiscovery >= 2_000_000_000L) {
-            lastDiscovery = now; scheduler = KernelThreadReader.discover(memory.RDRAM, sm64); reset(now);
-            if (scheduler != null) handshake.reset(memory.RDRAM, sm64);
+        String progress = progressEvidence();
+        if (!sm64 && !generic) {
+            audioStatus = progress;
+            return "No SM64 profile detected.\n\nEnable Generic libultra to try structural discovery for another game.\n" + progress;
         }
-        if (scheduler == null) return "Waiting for a validated " + (sm64 ? "SM64" : "libultra") + " scheduler...\n\nThe game may still be booting, use a different kernel layout, or have invalid/ambiguous thread links.\nThread status and load are unknown until discovery succeeds.";
+        if (rescan) {
+            scheduler = null;
+            lastDiscovery = 0;
+            pauseTriggered = false;
+            handledFaults.clear();
+            capturedFreeze = null;
+            reset(now);
+        }
         int frame = Main.video.currentFrame;
+        if (frame < previousFrame) {
+            lastValidated = scheduler = null;
+            lastDiscovery = 0;
+            handledFaults.clear();
+            pauseTriggered = false;
+            savedFaultEvidence = "";
+            capturedFreeze = null;
+            reset(now);
+        }
+        var previous = lastValidated;
+        scheduler = !rescan && previous != null ? KernelThreadReader.read(memory.RDRAM, previous.address()) : null;
+        if (scheduler == null && (lastDiscovery == 0 || now - lastDiscovery >= 500_000_000L)) {
+            lastDiscovery = now;
+            scheduler = KernelThreadReader.discover(memory.RDRAM, sm64);
+        }
+        if (scheduler != null) {
+            lastValidated = scheduler;
+            if (previous == null || previous.address() != scheduler.address()
+                    || (hasAudioThreads(scheduler) && !hasAudioThreads(previous))) handshake.reset(memory.RDRAM, sm64);
+        } else if (previous != null) {
+            scheduler = KernelThreadReader.recoverFaults(memory.RDRAM, previous);
+        }
+        cpu.progressWatch.scheduler(scheduler, sm64);
+        if (scheduler == null) {
+            audioStatus = "No validated scheduler. Guest thread identity is unavailable.\n" + progress;
+            if (!savedFaultEvidence.isEmpty()) audioStatus += "\nLast captured guest thread fault:\n" + savedFaultEvidence;
+            return "Waiting for a validated " + (sm64 ? "SM64" : "libultra") + " scheduler...\n\n" + audioStatus;
+        }
         gameThread = scheduler.threads().stream().filter(t -> t.id() == 5).mapToInt(t -> t.address()).findFirst().orElse(0);
-        if (frame < previousFrame) { handledFaults.clear(); pauseTriggered = false; reset(now); }
         double seconds = (now - started) / 1_000_000_000.0;
         StringBuilder out = new StringBuilder("KERNELN64 KERNEL THREAD DIAGNOSTIC MONITOR\n");
         out.append("=".repeat(112)).append('\n');
@@ -121,25 +165,31 @@ public final class KernelThreadMonitor {
         out.append(scheduler.faulted() == 0 ? "Faulted-thread pointer: none" : String.format("Faulted-thread pointer: %08X", scheduler.faulted()));
         long unknown = samples.entrySet().stream().filter(e -> !known.contains(e.getKey())).mapToLong(Map.Entry::getValue).sum();
         out.append(" | Samples: ").append(total).append(" | Unattributed: ").append(unknown).append('\n');
+        if (scheduler.partial()) out.append("Scheduler links are invalid. Only corroborated fault contexts are shown.\n");
         out.append("Observed guest priorities/states; > marks the scheduler's current thread.\n");
         out.append("Load is sampled every 1024 outer CPU instructions during this refresh interval, not host CPU usage.\n");
         out.append("PC is live for the current thread; other PCs are saved contexts. Queue values are occupancy/capacity.\n");
         out.append("A waiting thread or empty queue alone is not an error. Stall warnings below are evidence-based suspicions.\n");
         long soundSamples = scheduler.threads().stream().filter(t -> t.id() == 4)
             .mapToLong(t -> samples.getOrDefault(t.address(), 0L)).sum();
-        var health = KernelThreadHealth.inspect(memory.RDRAM, scheduler, sm64);
+        var health = KernelThreadHealth.inspect(memory.RDRAM, scheduler, sm64, KernelRomMap.current(romHash));
+        if (!health.faults().isEmpty()) savedFaultEvidence = health.text();
         handledFaults.retainAll(health.faults());
-        audioStatus = health.text() + "\n" + (sm64 ? handshake.describe(memory.RDRAM, scheduler, frame, cpu.isPaused(),
-            soundSamples, total, cpu.pc, (int) cpu.GPR[4]) : "Audio handshake diagnosis requires an SM64 profile.\n");
+        String audioDiagnosis = "Audio handshake diagnosis requires a validated SM64 scheduler.\n";
+        if (sm64 && !scheduler.partial())
+            audioDiagnosis = handshake.describe(memory.RDRAM, scheduler, frame, cpu.isPaused(),
+                soundSamples, total, cpu.pc, (int) cpu.GPR[4]);
         var freshFault = health.faults().stream().filter(f -> !handledFaults.contains(f)).findFirst().orElse(null);
         boolean acknowledgedAudioFault = pauseOnFault && health.faults().stream()
             .anyMatch(f -> f.id() == 4 && handledFaults.contains(f));
         String pauseReason = pauseOnFault && freshFault != null ? freshFault.reason()
-            : sm64 && pauseOnFreeze && !pauseTriggered && !acknowledgedAudioFault ? handshake.pauseReason() : null;
+            : sm64 && !scheduler.partial() && pauseOnFreeze && !pauseTriggered && !acknowledgedAudioFault
+                ? handshake.pauseReason() : null;
         if (!cpu.isPaused() && pauseReason != null) {
             if (pauseOnFault && freshFault != null) handledFaults.addAll(health.faults());
             else pauseTriggered = true;
-            capturedFreeze = "AUTO-PAUSED: " + pauseReason + ". Captured detection evidence:\n" + audioStatus;
+            capturedFreeze = "AUTO-PAUSED: " + pauseReason + ".";
+            capturedHandshake = audioDiagnosis;
             cpu.debugger.pauseForMonitor(pauseReason + " - inspect saved thread context");
             javax.swing.SwingUtilities.invokeLater(() -> {
                 if (Main.cpu == cpu && active == this && cpu.running && cpu.isPaused())
@@ -148,15 +198,49 @@ public final class KernelThreadMonitor {
             int live = out.indexOf("| LIVE\n");
             if (live >= 0) out.replace(live, live + 7, "| EMULATION PAUSED\n");
         }
-        if (capturedFreeze != null && cpu.isPaused()) audioStatus = capturedFreeze;
-        else if (!cpu.isPaused()) capturedFreeze = null;
+        if (capturedFreeze != null && cpu.isPaused())
+            audioStatus = capturedFreeze + "\n" + health.text() + "\n" + capturedHandshake;
+        else {
+            capturedFreeze = null;
+            audioStatus = health.text() + "\n" + audioDiagnosis;
+        }
         if (pauseOnFault) audioStatus += "Fault auto-pause armed for all validated guest threads. Resume acknowledges the captured fault; a new fault can pause again.\n";
         if (pauseOnFreeze) audioStatus += pauseTriggered
             ? "Auto-pause already triggered. Resume to continue; Rescan or toggle the option to re-arm.\n"
             : "Auto-pause armed: TH4 fault or verified-counter stall; does not wait for TH5.\n";
+        audioStatus += progress;
         out.append('\n').append(audioStatus);
         reset(now); return out.toString();
     }
+    String crashEvidence() { return savedFaultEvidence; }
+
+    static String inspectAfterCpuFailure(Cpu cpu) {
+        KernelThreadMonitor monitor = active;
+        var ram = Main.mem.RDRAM;
+        boolean sm64 = Sm64Compatibility.detect(Main.mem.rom).family();
+        KernelThreadReader.Scheduler snapshot = null;
+        if (monitor != null && monitor.cpu == cpu && monitor.lastValidated != null) {
+            snapshot = KernelThreadReader.read(ram, monitor.lastValidated.address());
+            if (snapshot == null) snapshot = KernelThreadReader.recoverFaults(ram, monitor.lastValidated);
+        }
+        if (snapshot == null) snapshot = KernelThreadReader.discover(ram, sm64);
+        if (snapshot == null) return "No validated guest scheduler at the CPU failure.\n";
+        cpu.progressWatch.scheduler(snapshot, sm64);
+        var health = KernelThreadHealth.inspect(ram, snapshot, sm64, KernelRomMap.current(Main.currentRomHash));
+        return cpu.progressWatch.schedulerSummary() + health.text();
+    }
+
+    private String progressEvidence() {
+        String report = cpu.progressWatch.report();
+        return cpu.progressWatch.exceptionSummary(romHash)
+            + (report.isEmpty() ? "" : "\nLast progress warning:\n" + report + "\n");
+    }
+
+    private static boolean hasAudioThreads(KernelThreadReader.Scheduler scheduler) {
+        return scheduler.threads().stream().anyMatch(thread -> thread.id() == 4)
+            && scheduler.threads().stream().anyMatch(thread -> thread.id() == 5);
+    }
+
     private void reset(long now) {
         samples.clear(); total = 0; started = now;
         previousFrame = Main.video.currentFrame; previousAudio = Main.rsp.millisInAlist;

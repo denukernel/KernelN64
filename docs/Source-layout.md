@@ -70,6 +70,32 @@ and additional threads. the thread diagnosis tab includes saved exception detail
 for all faulted threads and identifies stopped threads separately. a waiting or
 stopped state alone is not treated as a crash.
 
+early boot can show a scheduler before threads 4 and 5 exist. thread id 0 may
+identify more than one libultra worker, so the monitor also shows the thread
+address. when previously validated scheduler links break, the monitor can
+still inspect a recoverable saved fault context. if the scheduler cannot be
+validated, the diagnosis tab shows available cpu exception evidence without
+assigning a thread id.
+
+the progress watchdog writes a local report under `CrashReports` after about
+eight seconds without cpu instruction boundaries, vi progress, or completed
+sm64 graphics tasks. an unresponsive cpu thread report includes its host stack.
+these warnings identify where progress stopped. intentional pauses suspend the
+stall checks.
+
+choose **select rom map** in the thread monitor and open the GNU linker
+`.map` from the exact build of the loaded rom. the selection stays bound to
+that rom hash for the current emulator session. a map can include a
+`# rom-sha256: <64 hex digits>` line using the normalized rom sha-256. the
+monitor rejects a different hash. without this line it asks you to confirm
+that the map comes from the matching build.
+
+thread diagnosis uses the saved exception context, including the faulting
+instruction in a branch delay slot. a selected thread also shows a trace
+from its saved or live registers. GNU linker `.text` symbols identify
+functions and contributing object files. unwinding follows common fixed-size
+mips stack frames and stops when the next frame cannot be resolved.
+
 `monitor.pauseOnKernelFault` defaults to true and pauses at a CPU boundary after
 a confirmed kernel thread fault is observed. it continues sampling with the
 monitor window closed, using the existing 250 ms background snapshot interval.

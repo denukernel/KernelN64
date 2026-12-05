@@ -6,10 +6,13 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.regex.Pattern;
 import javax.swing.*;
 import javax.swing.event.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultHighlighter;
 
 /** Modeless multi-script workspace. Runtime execution stays on the CPU thread. */
 public final class LuaConsoleDialog extends JDialog {
@@ -21,16 +24,30 @@ public final class LuaConsoleDialog extends JDialog {
         String name,source;
         Path file;
         LuaModFolder folder;
+        LuaBootScripts.Entry bootEntry;
         Document(String name,String source){this(UUID.randomUUID().toString(),name,source);}
         Document(String id,String name,String source){this.id=id;this.name=name;this.source=source;}
         Document(LuaScripts.Script script){this(script.id(),script.name(),script.source());folder=script.folder();}
-        LuaScripts.Script script(){return new LuaScripts.Script(id,name,source,folder);}
+        LuaScripts.Script script(){
+            if (folder == null && bootEntry != null && bootEntry.modRoot() != null) {
+                try { folder = bootEntry.load().folder(); }
+                catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
+            }
+            return new LuaScripts.Script(id,name,source,folder);
+        }
     }
     private final DefaultListModel<Document> documents=new DefaultListModel<>();
     private final JList<Document> list=new JList<>(documents);
     private final JTextArea editor=new JTextArea(18,70),output=new JTextArea(8,70),errors=new JTextArea(8,70);
+    private final JPanel findBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    private final JTextField findField = new JTextField(18);
+    private final JLabel findStatus = new JLabel();
+    private Object findHighlight;
+    private int findOffset = -1;
     private final WatchTableModel watches = new WatchTableModel();
     private final JLabel state=new JLabel("No script selected");
+    private final JCheckBox boot = new JCheckBox("Run on ROM Boot");
+    private final JButton saveBoot = new JButton("Update Boot Copy");
     private Map<String,LuaScripts.ScriptStatus> snapshots=Map.of();
     private Document selected;
     private Path groupFile;
@@ -95,7 +112,7 @@ public final class LuaConsoleDialog extends JDialog {
         });
         list.addListSelectionListener(e->{if(!e.getValueIsAdjusting())select();});
         editor.getDocument().addDocumentListener(new DocumentListener(){
-            public void insertUpdate(DocumentEvent e){saveEdit();}public void removeUpdate(DocumentEvent e){saveEdit();}public void changedUpdate(DocumentEvent e){saveEdit();}
+            public void insertUpdate(DocumentEvent e){editorChanged();}public void removeUpdate(DocumentEvent e){editorChanged();}public void changedUpdate(DocumentEvent e){editorChanged();}
         });
         JPanel actions=new JPanel(new GridLayout(0,1));
         JPanel files=new JPanel(new FlowLayout(FlowLayout.LEFT)),runs=new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -112,26 +129,146 @@ public final class LuaConsoleDialog extends JDialog {
         });
         button(selectedActions, "Import Replay...", () -> movieFile(false));
         button(selectedActions, "Export Replay...", () -> movieFile(true));
+        boot.setToolTipText("Start the saved script or mod when this exact ROM boots or restarts.");
+        boot.addActionListener(e -> changeBoot(boot.isSelected()));
+        saveBoot.addActionListener(e -> changeBoot(true));
+        selectedActions.add(boot);
+        selectedActions.add(saveBoot);
         actions.add(files);actions.add(runs);actions.add(selectedActions);add(actions,BorderLayout.NORTH);
         JTabbedPane logs=new JTabbedPane();logs.addTab("Output",new JScrollPane(output));logs.addTab("Errors",new JScrollPane(errors));
         JTable watchTable = new JTable(watches);
         watchTable.setFillsViewportHeight(true);
         logs.addTab("Watches", new JScrollPane(watchTable));
-        JSplitPane editSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,new JScrollPane(editor),logs);editSplit.setResizeWeight(.68);
+        JPanel editorPane = new JPanel(new BorderLayout());
+        editorPane.add(new JScrollPane(editor), BorderLayout.CENTER);
+        editorPane.add(createFindBar(), BorderLayout.NORTH);
+        JSplitPane editSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,editorPane,logs);editSplit.setResizeWeight(.68);
         JScrollPane sidebar=new JScrollPane(list);sidebar.setPreferredSize(new Dimension(250,450));
         JSplitPane split=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,sidebar,editSplit);split.setResizeWeight(.23);
         add(split,BorderLayout.CENTER);add(state,BorderLayout.SOUTH);
         timer=new javax.swing.Timer(200,e->refresh());list.setSelectedIndex(0);refresh();
         setSize(1080,690);setLocationRelativeTo(Main.hMainWindow);
     }
+
+    private JPanel createFindBar() {
+        JLabel label = new JLabel("Find in script:");
+        label.setLabelFor(findField);
+        findBar.add(label);
+        findBar.add(findField);
+        button(findBar, "Previous", () -> findMatch(-1));
+        button(findBar, "Next", () -> findMatch(1));
+        button(findBar, "Close", this::closeFind);
+        findBar.add(findStatus);
+        findBar.setVisible(false);
+
+        findField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent event) { findMatch(0); }
+            @Override public void removeUpdate(DocumentEvent event) { findMatch(0); }
+            @Override public void changedUpdate(DocumentEvent event) { findMatch(0); }
+        });
+        findField.addActionListener(event -> findMatch(1));
+        findField.registerKeyboardAction(event -> findMatch(-1), KeyStroke.getKeyStroke("shift ENTER"),
+                JComponent.WHEN_FOCUSED);
+        getRootPane().registerKeyboardAction(event -> openFind(), KeyStroke.getKeyStroke("ctrl F"),
+                JComponent.WHEN_IN_FOCUSED_WINDOW);
+        getRootPane().registerKeyboardAction(event -> {
+            if (findBar.isVisible()) closeFind();
+        }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        return findBar;
+    }
+
+    private void openFind() {
+        findBar.setVisible(true);
+        if (editor.isFocusOwner() && editor.getSelectedText() != null) {
+            findField.setText(editor.getSelectedText());
+        }
+        if (findOffset < 0) findMatch(0);
+        findField.requestFocusInWindow();
+        findField.selectAll();
+    }
+
+    private void closeFind() {
+        int match = findOffset;
+        clearFindHighlight();
+        findBar.setVisible(false);
+        if (match >= 0 && match + findField.getText().length() <= editor.getDocument().getLength()) {
+            editor.select(match, match + findField.getText().length());
+        }
+        editor.requestFocusInWindow();
+    }
+
+    private void clearFindHighlight() {
+        if (findHighlight != null) {
+            editor.getHighlighter().removeHighlight(findHighlight);
+            findHighlight = null;
+        }
+        findOffset = -1;
+    }
+
+    private void findMatch(int direction) {
+        int anchor = findOffset;
+        if (direction == 0 || anchor < 0) {
+            anchor = editor.getSelectionStart();
+        }
+        clearFindHighlight();
+        findStatus.setText("");
+        String query = findField.getText();
+        if (query.isEmpty()) return;
+
+        var matcher = Pattern.compile(query, Pattern.LITERAL | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
+                .matcher(editor.getText());
+        int first = -1;
+        int last = -1;
+        int match = -1;
+        while (matcher.find()) {
+            int start = matcher.start();
+            if (first < 0) first = start;
+            last = start;
+            if (direction < 0) {
+                if (start < anchor) match = start;
+            } else if (start > anchor || (direction == 0 && start == anchor)) {
+                match = start;
+                break;
+            }
+        }
+        if (match < 0) match = direction < 0 ? last : first;
+        if (match < 0) {
+            findStatus.setText("No matches");
+            return;
+        }
+
+        try {
+            var painter = new DefaultHighlighter.DefaultHighlightPainter(editor.getSelectionColor());
+            findHighlight = editor.getHighlighter().addHighlight(match, match + query.length(), painter);
+            findOffset = match;
+            var bounds = editor.modelToView2D(match);
+            if (bounds != null) editor.scrollRectToVisible(bounds.getBounds());
+        } catch (BadLocationException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private void editorChanged() {
+        saveEdit();
+        if (!loading && findBar.isVisible()) {
+            clearFindHighlight();
+            SwingUtilities.invokeLater(() -> {
+                if (findBar.isVisible()) findMatch(0);
+            });
+        }
+    }
+
     private void button(JPanel row,String text,Runnable action){JButton b=new JButton(text);b.addActionListener(e->{try{action.run();}catch(Exception error){failure(error);}});row.add(b);}
     private void saveEdit(){if(!loading&&selected!=null)selected.source=editor.getText();}
     private boolean contains(String id){for(int i=0;i<documents.size();i++)if(documents.get(i).id.equals(id))return true;return false;}
-    private void select(){selected=list.getSelectedValue();loading=true;editor.setText(selected==null?"":selected.source);editor.setEditable(selected!=null);editor.setCaretPosition(0);loading=false;refresh();}
+    private void select(){selected=list.getSelectedValue();loading=true;editor.setText(selected==null?"":selected.source);editor.setEditable(selected!=null);editor.setCaretPosition(0);loading=false;if(findBar.isVisible())findMatch(0);refresh();}
     private void add(Document doc){if(documents.size()>=LuaScripts.MAX_SCRIPTS)throw new IllegalStateException("Use at most 32 scripts");documents.addElement(doc);list.setSelectedValue(doc,true);}
     private void remove(){
         if(selected==null)return;var snapshot=snapshots.get(selected.id);
         if(snapshot!=null&&snapshot.status().equals("running"))throw new IllegalStateException("Stop the selected script before removing it");
+        String hash = Main.currentRomHash;
+        if (LuaBootScripts.entries(hash).stream().anyMatch(item -> item.id().equals(selected.id)))
+            LuaBootScripts.set(hash, selected.id, null);
         int index=list.getSelectedIndex();documents.remove(index);if(!documents.isEmpty())list.setSelectedIndex(Math.min(index,documents.size()-1));else select();
     }
     private List<LuaScripts.Script> scripts(){saveEdit();List<LuaScripts.Script> group=new ArrayList<>();for(int i=0;i<documents.size();i++)group.add(documents.get(i).script());return group;}
@@ -147,12 +284,35 @@ public final class LuaConsoleDialog extends JDialog {
     private void reportFailure(Future<?> future) {
         CompletableFuture.runAsync(()->{try{future.get();}catch(Exception error){SwingUtilities.invokeLater(()->failure(error));}});
     }
+    private void changeBoot(boolean enabled) {
+        if (selected == null) return;
+        try {
+            saveEdit();
+            LuaBootScripts.set(Main.currentRomHash, selected.id, enabled ? selected.script() : null);
+        } catch (RuntimeException error) { failure(error); }
+        refresh();
+    }
+
     private void refresh(){
         for(var script:LuaScripts.definitions())if(!contains(script.id()))documents.addElement(new Document(script));
+        String hash = Main.currentRomHash;
+        List<LuaBootScripts.Entry> startup = LuaBootScripts.entries(hash);
+        for (var item : startup) {
+            if (contains(item.id())) continue;
+            var doc = new Document(item.id(), item.name(), item.source());
+            doc.bootEntry = item;
+            documents.addElement(doc);
+        }
+        boolean enrolled = selected != null && startup.stream().anyMatch(item -> item.id().equals(selected.id));
+        boot.setEnabled(selected != null && hash != null && Main.cpu != null && Main.cpu.running);
+        boot.setSelected(enrolled);
+        saveBoot.setEnabled(boot.isEnabled() && enrolled);
         Map<String,LuaScripts.ScriptStatus> next=new HashMap<>();for(var snapshot:LuaScripts.statuses())next.put(snapshot.id(),snapshot);snapshots=next;list.repaint();
         var snapshot=selected==null?null:LuaScripts.script(selected.id);
         state.setText(statusLabel(LuaScripts.snapshot().status())+" | "+(selected==null?"No script selected":selected.name+" - "+(snapshot==null?"Ready":statusLabel(snapshot.status()))));
-        text(output,snapshot==null?"":snapshot.output());text(errors,snapshot==null?"":snapshot.errors());
+        text(output,snapshot==null?"":snapshot.output());
+        String bootError = selected == null ? "" : LuaBootScripts.error(hash, selected.id);
+        text(errors,bootError.isEmpty() ? (snapshot == null ? "" : snapshot.errors()) : bootError);
         watches.update(selected == null ? List.of() : LuaScripts.watches(selected.id));
     }
     private static final class WatchTableModel extends AbstractTableModel {

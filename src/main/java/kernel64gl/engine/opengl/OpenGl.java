@@ -248,7 +248,7 @@ public class OpenGl {
         window.setResizable(!RendererSettings.lockWindow);
         window.setAlwaysOnTop(RendererSettings.alwaysOnTop);
 
-        if (preserveWindowSize) window.validate();
+        if (preserveWindowSize || (window.getExtendedState() & java.awt.Frame.MAXIMIZED_BOTH) != 0) window.validate();
         else window.pack();
 
 		while (!canvas.isDisplayable()) {

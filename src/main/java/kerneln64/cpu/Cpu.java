@@ -23,6 +23,7 @@ package kerneln64.cpu;
 import kerneln64.hardware.Audio;
 import kerneln64.ui.CoreOptions;
 import kerneln64.debugger.CrashDiagnostics;
+import kerneln64.debugger.KernelProgressWatch;
 import kerneln64.debugger.DebuggerCore;
 import kerneln64.memory.Dma;
 import kerneln64.debugger.KernelThreadMonitor;
@@ -49,6 +50,7 @@ public class Cpu {
     public volatile boolean running = false;
     private final java.util.concurrent.ConcurrentLinkedQueue<java.util.concurrent.FutureTask<Void>> commands = new java.util.concurrent.ConcurrentLinkedQueue<>();
     public final DebuggerCore debugger = new DebuggerCore(this);
+    public final KernelProgressWatch progressWatch = new KernelProgressWatch();
 
     public java.util.concurrent.Future<Void> submitCommand(Runnable command) {
         java.util.concurrent.FutureTask<Void> task = new java.util.concurrent.FutureTask<>(command, null);
@@ -455,6 +457,10 @@ public class Cpu {
     
     // called by Main
     public void startEmulation() {
+        startEmulation(() -> {});
+    }
+
+    public void startEmulation(Runnable bootAction) {
         if (running && emuThread != null && emuThread.isAlive()) {
              // Signal stop
              running = false;
@@ -470,7 +476,10 @@ public class Cpu {
         cop0.initTimers();
 
         emuThread = new Thread(() -> {
-            try { startInterpreterCPU(); }
+            try {
+                bootAction.run();
+                startInterpreterCPU();
+            }
             catch (Throwable error) {
                 if (running || !isStopInterruption(error)) CrashDiagnostics.stopped(error);
             }
@@ -485,6 +494,7 @@ public class Cpu {
         }, "N64 CPU");
         emuThread.setPriority(Thread.MAX_PRIORITY);
         emuThread.start();
+        progressWatch.start(this, emuThread);
     }
 
     public static boolean isStopInterruption(Throwable error) {
@@ -530,6 +540,7 @@ public class Cpu {
         boolean displayedPause = false;
         int instructionsUntilMonitor = 1;
         while (running) {
+            if (displayedPause || instructionsUntilMonitor == 1) progressWatch.boundary(this);
             java.util.concurrent.FutureTask<Void> command;
             while ((command = commands.poll()) != null) command.run();
             if (!running) break;

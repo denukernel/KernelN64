@@ -44,26 +44,6 @@ extern "C" JNIEXPORT jint JNICALL Java_d3d11_NativeD3D11_setWindowCaptureExclude
     return static_cast<jint>(GetLastError());
 }
 
-extern "C" JNIEXPORT jint JNICALL Java_d3d11_NativeD3D11_setWindowCaptionVisible(
-        JNIEnv* env, jclass, jobject window, jboolean visible) {
-    HWND hwnd = awtWindowHandle(env, window);
-    if (!hwnd) return ERROR_INVALID_WINDOW_HANDLE;
-    LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
-    LONG_PTR updated = visible ? style | WS_CAPTION : style & ~static_cast<LONG_PTR>(WS_CAPTION);
-    if (style == updated) return ERROR_SUCCESS;
-
-    SetLastError(ERROR_SUCCESS);
-    if (!SetWindowLongPtr(hwnd, GWL_STYLE, updated)) {
-        DWORD error = GetLastError();
-        if (error != ERROR_SUCCESS) return static_cast<jint>(error);
-    }
-    if (!SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)) {
-        return static_cast<jint>(GetLastError());
-    }
-    return ERROR_SUCCESS;
-}
-
 static void check(HRESULT result, const char* operation) {
     if (FAILED(result)) { char message[256]; sprintf_s(message, "%s failed (HRESULT %08X)", operation, (unsigned)result); throw std::runtime_error(message); }
 }

@@ -27,6 +27,9 @@ public final class KernelThreadDialog extends JDialog {
     private final JScrollPane audioScroll = new JScrollPane(audio);
     private final JTabbedPane tabs = new JTabbedPane();
     private final JLabel freshness = new JLabel("Waiting for a CPU snapshot");
+    private final JLabel mapStatus = new JLabel();
+    private final JButton chooseMap = new JButton("Select ROM Map...");
+    private final JButton clearMap = new JButton("Clear Map");
     private java.util.Map<Integer, Integer> rows = java.util.Map.of();
     private int selected;
     private int pendingSelection;
@@ -85,12 +88,50 @@ public final class KernelThreadDialog extends JDialog {
         pauseControls.add(pauseOnFault); pauseControls.add(pauseOnFreeze); pauseControls.add(resume);
         pauseControls.add(new JLabel("Runs in background; opens this monitor on a freeze"));
         JPanel controls = new JPanel(new GridLayout(0, 1)); controls.add(toolbar); controls.add(pauseControls);
+        JPanel mapControls = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        chooseMap.addActionListener(e -> selectMap());
+        clearMap.addActionListener(e -> { KernelRomMap.attach(null); refresh(); });
+        mapControls.add(chooseMap); mapControls.add(clearMap); mapControls.add(mapStatus);
+        controls.add(mapControls);
         add(controls, BorderLayout.NORTH);
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, inspectionScroll);
         split.setResizeWeight(0.5); add(split, BorderLayout.CENTER); add(freshness, BorderLayout.SOUTH);
         pack(); setLocationRelativeTo(Main.hMainWindow);
         timer = new Timer(250, e -> refresh()); timer.start();
     }
+    private void selectMap() {
+        String hash = Main.currentRomHash;
+        if (hash == null) return;
+        var chooser = new JFileChooser(Main.currentRomFile);
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("GNU linker maps (*.map)", "map"));
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        var path = chooser.getSelectedFile().toPath();
+        chooseMap.setEnabled(false);
+        new SwingWorker<KernelRomMap, Void>() {
+            @Override protected KernelRomMap doInBackground() throws Exception { return KernelRomMap.read(path, hash); }
+            @Override protected void done() {
+                if (closed) return;
+                try {
+                    KernelRomMap map = get();
+                    if (!hash.equals(Main.currentRomHash)) throw new IllegalStateException("The active ROM changed.");
+                    if (!map.verified && JOptionPane.showConfirmDialog(KernelThreadDialog.this,
+                            "This map has no ROM SHA-256. Confirm it was generated for this exact ROM build.",
+                            "Confirm ROM Map", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE)
+                            != JOptionPane.OK_OPTION) return;
+                    if (hash.equals(Main.currentRomHash)) KernelRomMap.attach(map);
+                } catch (Exception error) {
+                    Throwable cause = error instanceof ExecutionException ? error.getCause() : error;
+                    JOptionPane.showMessageDialog(KernelThreadDialog.this, cause.getMessage(), "ROM Map", JOptionPane.ERROR_MESSAGE);
+                } finally {
+                    mapLoading = false;
+                    refresh();
+                }
+            }
+        }.execute();
+        mapLoading = true;
+    }
+
+    private boolean mapLoading;
     @Override public void dispose() {
         if (timer != null) timer.stop();
         synchronized (KernelThreadMonitor.class) {
@@ -102,6 +143,12 @@ public final class KernelThreadDialog extends JDialog {
     }
     private void refresh() {
         Cpu cpu = Main.cpu;
+        String hash = Main.currentRomHash;
+        KernelRomMap map = KernelRomMap.current(hash);
+        chooseMap.setEnabled(!mapLoading && cpu != null && cpu.running && hash != null);
+        clearMap.setEnabled(!mapLoading && map != null);
+        mapStatus.setText(map == null ? "No map for the active ROM"
+            : map.name + (map.verified ? " • SHA-256 matched" : " • build confirmed manually"));
         if (cpu == null || !cpu.running) {
             KernelThreadMonitor.active = null; owner = null;
             if (command != null) command.cancel(false);
@@ -111,8 +158,14 @@ public final class KernelThreadDialog extends JDialog {
         if (pending != null) {
             if (owner != cpu || (command != null && command.isCancelled())) { pending = null; }
             else if (!pending.isDone()) {
-                if (System.nanoTime() - submitted > 2_000_000_000L)
-                    freshness.setText("STALE - CPU has not serviced the snapshot request for over 2 seconds; busy or stalled.");
+                if (System.nanoTime() - submitted > 2_000_000_000L) {
+                    String warning = cpu.progressWatch.report();
+                    freshness.setText("STALE - CPU has not serviced the snapshot request for over 2 seconds.");
+                    if (!warning.isEmpty()) {
+                        audio.setText(warning);
+                        tabs.setTitleAt(1, "Thread Diagnosis (!)");
+                    }
+                }
                 return;
             }
             else {

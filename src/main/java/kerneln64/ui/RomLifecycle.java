@@ -251,7 +251,7 @@ public final class RomLifecycle {
 		cheats.apply(mem.RDRAM, cpu, true);
         EmulationControl.started();
         LaunchTiming.started(loadStarted);
-        cpu.startEmulation();
+        cpu.startEmulation(kerneln64.scripting.LuaScripts.prepareBoot(cpu, currentRomHash));
         EmulationControl.refreshTitle();
         CompatibilityDatabase.recordRom(romFile, currentRomHash);
         recentRoms.add(romFile);

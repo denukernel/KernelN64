@@ -60,6 +60,7 @@ public final class EmulationControl {
         });
     }
     static boolean belongsToApplication(Window window) {
+        if (StreamCapture.isCaptureWindow(window)) return true;
         for (Window next = window; next != null; next = next.getOwner())
             if (next == Main.hMainWindow) return true;
         return false;

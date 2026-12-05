@@ -106,6 +106,9 @@ public class Rsp {
     // used by Main
     public long millisInDlist;
     public long millisInAlist;
+    private final java.util.concurrent.atomic.AtomicLong graphicsTasks = new java.util.concurrent.atomic.AtomicLong();
+
+    public long completedGraphicsTasks() { return graphicsTasks.get(); }
     
     private Runnable checkInterrupts;
     private ByteBuffer rDram;
@@ -157,8 +160,10 @@ public class Rsp {
                     if (taskType == 1) {
                         long profileStart = System.nanoTime();
                         long time = System.currentTimeMillis();
-                        if (gfx != null)
+                        if (gfx != null) {
                             gfx.processDList();
+                            graphicsTasks.incrementAndGet();
+                        }
                         regSP[SP_STATUS_REG] |= 0x0203;
                         if ((regSP[SP_STATUS_REG] & SP_STATUS_INTR_BREAK) != 0) {
                             regMI[Registers.MI_INTR_REG] |= R4300i_SP_INTR;

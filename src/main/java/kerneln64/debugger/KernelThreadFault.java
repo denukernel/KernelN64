@@ -7,7 +7,7 @@ import java.util.Locale;
 
 /** Explains the saved guest exception without translating addresses or touching devices. */
 final class KernelThreadFault {
-    static String describe(ByteBuffer ram, KernelThreadReader.Scheduler scheduler, int threadAddress) {
+    static String describe(ByteBuffer ram, KernelThreadReader.Scheduler scheduler, int threadAddress, KernelRomMap map) {
         var t = scheduler.threads().stream().filter(x -> x.address() == threadAddress).findFirst().orElse(null);
         if (t == null || (scheduler.faulted() != threadAddress && (t.flags() & 2) == 0)) return "";
         int p = KernelThreadReader.physical(ram, threadAddress, 0x1B0);
@@ -57,7 +57,7 @@ final class KernelThreadFault {
         if (code == 11) out.append("Unavailable coprocessor: ").append((cause >>> 28) & 3).append('\n');
         if (code == 15) out.append(String.format(Locale.ROOT, "Saved floating-point control/status: %08X\n", ram.getInt(p + 0x12C)));
         out.append("Opcode bytes are from RAM at capture time; self-modifying code may differ from what executed.\n");
-        out.append("This explains the CPU exception, not which corrupted sequence byte originally caused it.\n");
+        out.append(KernelStackTrace.describe(ram, map, faultPc, t.sp(), (int) ram.getLong(p + 0x100)));
         return out.toString();
     }
     private static void instruction(StringBuilder out, ByteBuffer ram, int pc, String label) {
@@ -66,7 +66,7 @@ final class KernelThreadFault {
         int word = ram.getInt(p);
         out.append(String.format(Locale.ROOT, "%s: %08X  %08X  %s\n", label, pc, word, MipsDisassembler.format(word, pc)));
     }
-    private static String explanation(int code) {
+    static String explanation(int code) {
         return switch(code) {
             case 0 -> "Interrupt (not itself a synchronous CPU fault; fault context may be stale)";
             case 1 -> "TLB modification: a write targeted a page without write permission";

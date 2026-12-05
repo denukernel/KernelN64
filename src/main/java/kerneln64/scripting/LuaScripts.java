@@ -62,6 +62,17 @@ public final class LuaScripts {
     public static Future<?> run(Script script){
         return runSelected(script, List.of());
     }
+    public static Runnable prepareBoot(Cpu cpu, String romHash) {
+        List<Script> scripts = LuaBootScripts.prepare(romHash);
+        long epoch = stopEpoch.get();
+        return () -> {
+            for (Script script : scripts) {
+                if (Main.cpu != cpu || !cpu.running || epoch != stopEpoch.get()) break;
+                try { start(cpu, script, epoch, List.of()); }
+                catch (RuntimeException error) { log("Lua boot: " + script.name() + ": " + error.getMessage()); }
+            }
+        };
+    }
     static Future<?> runSelected(Script script, List<String> order){
         Cpu cpu=requireCpu();long epoch=stopEpoch.get();
         List<String> positions = List.copyOf(order);
@@ -177,7 +188,7 @@ public final class LuaScripts {
                     if (!session.stateRestored && !session.stopRequested && !session.onFrame.isnil()) {
                         session.onFrame.call(LuaValue.valueOf(frame));
                     }
-                });
+                }, true, Budget.FRAME);
             }
             if(restoreVersion!=version)break;
         }
@@ -234,7 +245,7 @@ public final class LuaScripts {
             session.status=why;
         }
         Arrays.fill(session.inputs,null);session.stopRequested=false;session.prints=session.ioCalls=0;session.finishing=true;
-        try{if(!session.onStop.isnil()){session.budget.begin();session.onStop.call();session.budget.verify();}}
+        try{if(!session.onStop.isnil()){session.budget.begin(Budget.DEFAULT);session.onStop.call();session.budget.verify();}}
         catch(RuntimeException|ScriptAbort|StackOverflowError failure){error(session,"onstop: "+failure.getMessage());}
         finally{
             try{LuaPatches.release(session);}
@@ -289,7 +300,10 @@ public final class LuaScripts {
             }, false);
         }
         void execute(Runnable action, boolean publishOverlay){
-            budget.begin();prints=ioCalls=0;
+            execute(action, publishOverlay, Budget.DEFAULT);
+        }
+        void execute(Runnable action, boolean publishOverlay, Budget.Limit limit){
+            budget.begin(limit);prints=ioCalls=0;
             if(publishOverlay)overlay.begin();
             try{action.run();budget.verify();if(stopRequested)finish(this,"stopped");else if(publishOverlay)overlay.publish();}
             catch(ScriptAbort failure){if(!stopRequested)error(this,failure.getMessage());finish(this,stopRequested?"stopped":"execution limit reached");}
@@ -297,10 +311,21 @@ public final class LuaScripts {
         }
     }
     static final class Budget extends DebugLib {
+        record Limit(int instructions, int millis) {}
+        static final Limit DEFAULT = new Limit(100_000, 150);
+        static final Limit FRAME = new Limit(8_000_000, 500);
         final Session session;int remaining;long deadline;
+        private Limit limit;
         Budget(Session session){this.session=session;}
-        void begin(){remaining=100000;deadline=System.nanoTime()+150_000_000L;}
-        void verify(){if(remaining<0||System.nanoTime()>deadline)throw new ScriptAbort("lua callback exceeded its execution budget");}
+        void begin(Limit limit){
+            this.limit=limit;
+            remaining=limit.instructions();
+            deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(limit.millis());
+        }
+        void verify(){
+            if(remaining<0)throw new ScriptAbort("lua callback exceeded its instruction limit");
+            if(System.nanoTime()>deadline)throw new ScriptAbort("lua callback exceeded its "+limit.millis()+" ms deadline");
+        }
         void hostIo(Runnable action){
             if(session.instructionCallback)throw new LuaError("state operations must run outside an instruction callback");
             if(++session.ioCalls>2)throw new LuaError("at most two state operations per callback");
@@ -308,7 +333,7 @@ public final class LuaScripts {
         }
         @Override public void onInstruction(int pc,Varargs values,int top){
             if(session.stopRequested)throw new ScriptAbort("script stop requested");
-            if(--remaining<0||((remaining&255)==0&&System.nanoTime()>deadline))throw new ScriptAbort("lua callback exceeded its execution budget");
+            if(--remaining<0||(remaining&255)==0)verify();
             super.onInstruction(pc,values,top);
         }
     }

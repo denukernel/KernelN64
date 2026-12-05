@@ -32,11 +32,13 @@ public final class LuaModFolder {
     private final Map<String, String> sources;
     private final Map<String, LuaString> binaries;
     private final String entry;
+    private final Path root;
 
-    private LuaModFolder(Map<String, String> sources, Map<String, LuaString> binaries, String entry) {
+    private LuaModFolder(Map<String, String> sources, Map<String, LuaString> binaries, String entry, Path root) {
         this.sources = Map.copyOf(sources);
         this.binaries = Map.copyOf(binaries);
         this.entry = entry;
+        this.root = root;
     }
 
     public static LuaModFolder read(Path directory, Path entryFile) throws IOException {
@@ -88,11 +90,12 @@ public final class LuaModFolder {
             }
         });
         if (!sources.containsKey(entry)) throw new IOException("Entry script was not found in the mod folder");
-        return new LuaModFolder(sources, binaries, entry);
+        return new LuaModFolder(sources, binaries, entry, root);
     }
 
     String entrySource() { return sources.get(entry); }
     String entryName() { return entry; }
+    Path root() { return root; }
 
     void install(LuaScripts.Session session) {
         LuaTable api = new LuaTable();

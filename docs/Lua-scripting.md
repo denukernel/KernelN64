@@ -13,8 +13,25 @@ resources. the group controls still act on every script.
 scripts have independent lua globals, callbacks and execution budgets. a script
 error or `emu.stop()` stops only that script; the other scripts keep running.
 **stop all** releases every script controller override and temporary memory patch. closing the editor keeps
-scripts running, and reopening it restores the workspace. ending or reopening a
-rom stops every script. files and groups never run automatically.
+scripts running, and reopening it restores the workspace. ending a rom stops
+its script sessions.
+
+## run scripts and mods on rom boot
+
+with the rom open, select a script or mod folder entry and check **run on rom
+boot**. kerneln64 starts a fresh lua session before the first guest instruction
+each time this exact rom boots, including after **restart** and after reopening
+the emulator. boot entries run in the order they were enabled.
+
+the boot list saves the editor text at the time you enable the option. choose
+**update boot copy** to save later edits. for a mod, each boot reloads helpers
+and assets from its original folder. the entry script uses the saved editor
+text, and the errors tab reports an unavailable mod folder.
+
+**stop selected** and **stop all** affect the current sessions. uncheck **run on
+rom boot** to disable a future launch. removing a registered script from the
+current rom workspace also clears its boot entry. boot lists are local under
+`lua/boot` and match the normalized rom sha-256.
 
 ## saved script groups
 
@@ -45,8 +62,8 @@ editor; guest save slots use the explicit API below.
 
 in **tools > lua scripting**, choose **add mod folder**, select the mod root,
 then select the entry script. `actor.lua` is preselected when it exists at the
-root. the console adds one document and runs it only when you click a run
-button. helper scripts run when the entry script imports them.
+root. the console adds one document for the entry script. helper scripts run
+when the entry script imports them.
 
 ```text
 my_mod/
@@ -338,8 +355,11 @@ with numbered slots.
 
 ## limits and examples
 
-each initialization/callback has a 100000-lua-instruction budget and a 150 ms
-execution deadline checked between VM instructions. save/load disk time is
+each `event.onframe` callback has an 8,000,000 lua instruction budget and a 500 ms
+deadline for work such as ram scans and applying multiple corruptions. initialization
+and other callbacks have a 100,000 instruction budget and a 150 ms deadline. deadlines
+are checked between VM instructions. the script error log identifies which limit
+was reached. save/load disk time is
 excluded from that deadline. the stop button sets an instruction-hook flag,
 so an infinite lua loop does not need another CPU command to stop. budget aborts
 cannot be caught by lua `pcall`. an error or overrun stops only the script.
@@ -350,6 +370,7 @@ output is limited to 64 print calls per callback, 1024 characters per line and
 is configured for emulator scripts rather than unrestricted host automation.
 
 see `lua/examples/frame-watch.lua` and `lua/examples/input-pulse.lua`.
+
 LuaJ source and API: https://github.com/luaj/luaj and
 https://luaj.org/luaj/3.0/api/ . license: `licenses/LuaJ.txt`.
 

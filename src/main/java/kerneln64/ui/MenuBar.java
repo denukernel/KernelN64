@@ -49,29 +49,7 @@ public class MenuBar extends JMenuBar {
         add(createHelpMenu());
 
         add(Box.createHorizontalGlue()); 
-        setVisible(!MainWindowVisibility.hideChromeForGameplay());
         refreshEmulationControls();
-    }
-
-    boolean activateAccelerator(KeyStroke key) {
-        for (Component component : getComponents()) {
-            if (component instanceof JMenu menu && activateAccelerator(menu, key)) return true;
-        }
-        return false;
-    }
-
-    private static boolean activateAccelerator(JMenu menu, KeyStroke key) {
-        if (!menu.isEnabled()) return false;
-        for (Component component : menu.getMenuComponents()) {
-            if (!(component instanceof JMenuItem item) || !item.isEnabled() || !item.isVisible()) continue;
-            if (item instanceof JMenu submenu) {
-                if (activateAccelerator(submenu, key)) return true;
-            } else if (key.equals(item.getAccelerator())) {
-                item.doClick(0);
-                return true;
-            }
-        }
-        return false;
     }
 
     private JMenu createHelpMenu() {
@@ -219,9 +197,17 @@ public class MenuBar extends JMenuBar {
         settings.add(Appearance.createMenu());
         JCheckBoxMenuItem streamer = new JCheckBoxMenuItem("Streamer Mode",
                 kerneln64.scripting.LuaConsoleDialog.isStreamerMode());
-        streamer.setToolTipText("Hide the title and menu bars during gameplay and exclude Lua windows from capture. Ctrl+Shift+F12 toggles Streamer Mode.");
-        streamer.addActionListener(e -> MainWindowVisibility.toggleStreamerMode());
+        streamer.setToolTipText("Exclude Lua windows from capture and enable a separate game-only recording window.");
         settings.add(streamer);
+        JMenuItem capture = new JMenuItem("Open Capture Window");
+        capture.setEnabled(StreamCapture.canOpen());
+        capture.setToolTipText("In Bandicam, select KernelN64 Game Capture in Specific window mode.");
+        capture.addActionListener(e -> StreamCapture.open());
+        settings.add(capture);
+        streamer.addActionListener(e -> {
+            MainWindowVisibility.toggleStreamerMode();
+            capture.setEnabled(StreamCapture.canOpen());
+        });
         JMenuItem wipe=new JMenuItem("Wipe All Savestates...");
         wipe.addActionListener(e->StateDeletionActions.choose(this,true,false,()->{if(stateSlots!=null)stateSlots.refresh();}));
         settings.add(wipe);
@@ -244,6 +230,7 @@ public class MenuBar extends JMenuBar {
         settings.addMenuListener(new javax.swing.event.MenuListener() {
             public void menuSelected(javax.swing.event.MenuEvent e) {
                 streamer.setSelected(kerneln64.scripting.LuaConsoleDialog.isStreamerMode());
+                capture.setEnabled(StreamCapture.canOpen());
                 inactive.setSelected(CoreOptions.pauseWhenInactive);
                 interpreter.setSelected(!Main.CacheInstructions); cached.setSelected(Main.CacheInstructions);
             }

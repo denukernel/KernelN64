@@ -10,7 +10,7 @@ final class KernelThreadHealth {
     }
     record Report(String text, List<Fault> faults) {}
 
-    static Report inspect(ByteBuffer ram, KernelThreadReader.Scheduler scheduler, boolean sm64) {
+    static Report inspect(ByteBuffer ram, KernelThreadReader.Scheduler scheduler, boolean sm64, KernelRomMap map) {
         StringBuilder text = new StringBuilder("GUEST THREAD HEALTH\n");
         List<Fault> faults = new ArrayList<>();
         for (var thread : scheduler.threads()) {
@@ -21,7 +21,7 @@ final class KernelThreadHealth {
                 faults.add(new Fault(thread.address(), thread.id(), thread.pc(), ram.getInt(p + 0x120), ram.getInt(p + 0x124)));
                 text.append("THREAD FAULT: thread ").append(thread.id()).append(" (")
                     .append(KernelThreadReader.name(thread.id(), sm64)).append(").\n");
-                text.append(KernelThreadFault.describe(ram, scheduler, thread.address()));
+                text.append(KernelThreadFault.describe(ram, scheduler, thread.address(), map));
             } else if (thread.state() == 1) {
                 text.append("THREAD STOPPED: thread ").append(thread.id()).append(" (")
                     .append(KernelThreadReader.name(thread.id(), sm64)).append(") at ")

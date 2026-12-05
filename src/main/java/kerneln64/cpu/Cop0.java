@@ -461,6 +461,12 @@ public class Cop0 {
 	}
 
 	// called by Cpu
+	private void recordGuestException(int pc) {
+		Cpu cpu = Main.cpu;
+		if (cpu != null && cpu.cop0 == this && Main.video != null)
+			cpu.progressWatch.exception(pc, CP0[CAUSE_REGISTER], CP0[BAD_VADDR_REGISTER]);
+	}
+
 	public int doAddressError(boolean delaySlot, int badVaddr, boolean fromRead, int pc) {
 		if ((CP0[STATUS_REGISTER] & STATUS_EXL) != 0)
 			System.err.printf("EXL set in AddressError Exception\n");
@@ -482,6 +488,7 @@ public class Cop0 {
 		if (DEBUG_EXCEPTIONS)
 			System.out.printf("-:DoAddressError:%X:%X:%X:%X\n", CP0[STATUS_REGISTER], CP0[CAUSE_REGISTER],
 					CP0[EPC_REGISTER], CP0[BAD_VADDR_REGISTER]);
+		recordGuestException(pc);
 		return delaySlot ? 0x80000180 - 4 : 0x80000180;
 	}
 
@@ -503,6 +510,7 @@ public class Cop0 {
 		if (DEBUG_EXCEPTIONS)
 			System.out.printf("-:DoBreakException:%X:%X:%X\n", CP0[STATUS_REGISTER], CP0[CAUSE_REGISTER],
 					CP0[EPC_REGISTER]);
+		recordGuestException(pc);
 		return delaySlot ? 0x80000180 - 4 : 0x80000180;
 	}
 
@@ -526,6 +534,7 @@ public class Cop0 {
 		if (DEBUG_EXCEPTIONS)
 			System.out.printf("-:DoCopUnusableException:%X:%X:%X\n", CP0[STATUS_REGISTER], CP0[CAUSE_REGISTER],
 					CP0[EPC_REGISTER]);
+		recordGuestException(pc);
 		return delaySlot ? 0x80000180 - 4 : 0x80000180;
 	}
 
@@ -547,6 +556,7 @@ public class Cop0 {
 		if (DEBUG_EXCEPTIONS)
 			System.out.printf("-:DoSysCallException:%X:%X:%X\n", CP0[STATUS_REGISTER], CP0[CAUSE_REGISTER],
 					CP0[EPC_REGISTER]);
+		recordGuestException(pc);
 		return delaySlot ? 0x80000180 - 4 : 0x80000180;
 	}
 
@@ -581,6 +591,7 @@ public class Cop0 {
 		} else {
 			vector += 0x180;
 		}
+		recordGuestException(pc);
 		return delaySlot ? vector - 4 : vector;
 	}
 

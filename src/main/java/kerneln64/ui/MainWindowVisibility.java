@@ -2,7 +2,6 @@ package kerneln64.ui;
 
 import kerneln64.Main;
 import kerneln64.scripting.LuaConsoleDialog;
-import d3d11.NativeD3D11;
 import java.awt.*;
 import javax.swing.*;
 
@@ -19,36 +18,10 @@ public final class MainWindowVisibility {
         else SwingUtilities.invokeLater(()->show(false));
     }
     static void toggleStreamerMode() {
-        LuaConsoleDialog.setStreamerMode(!LuaConsoleDialog.isStreamerMode());
-        refreshStreamerMode();
+        boolean enabled = !LuaConsoleDialog.isStreamerMode();
+        LuaConsoleDialog.setStreamerMode(enabled);
+        if (!enabled) StreamCapture.close();
         Main.saveConfig();
-    }
-
-    static boolean hideChromeForGameplay() {
-        return LuaConsoleDialog.isStreamerMode() && Main.currentRomFile != null;
-    }
-
-    static void refreshStreamerMode() {
-        JFrame window = Main.hMainWindow;
-        if (window == null || !window.isDisplayable()) return;
-        boolean hideChrome = hideChromeForGameplay();
-        boolean captionUpdated = updateCaption(window, !hideChrome);
-        JMenuBar menu = window.getJMenuBar();
-        if (menu != null) menu.setVisible(!hideChrome || !captionUpdated);
-        window.validate();
-        window.repaint();
-    }
-
-    private static boolean updateCaption(JFrame window, boolean visible) {
-        try {
-            NativeD3D11.load();
-            int result = NativeD3D11.setWindowCaptionVisible(window, visible);
-            if (result == 0) return true;
-            System.err.println("Cannot update emulator title bar (Windows error " + result + ").");
-        } catch (LinkageError error) {
-            System.err.println("Cannot update emulator title bar: " + error.getMessage());
-        }
-        return false;
     }
 
     private static void show(boolean center){
@@ -58,7 +31,6 @@ public final class MainWindowVisibility {
         if(center||!onScreen(window.getBounds())){
             window.setExtendedState(Frame.NORMAL);window.setLocationRelativeTo(null);
         }
-        if (hideChromeForGameplay()) refreshStreamerMode();
         window.setVisible(true);
         window.toFront();window.requestFocus();
     }
