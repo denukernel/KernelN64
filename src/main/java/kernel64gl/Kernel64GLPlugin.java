@@ -71,6 +71,7 @@ public final class Kernel64GLPlugin extends HlePlugin {
                 kernel64gl.engine.opengl.OpenGlGdp.OGL_DrawTriangles();
                 boolean rebuild=next.advanced().textureDepth()!=options.advanced().textureDepth()
                     || next.advanced().cacheMiB()!=options.advanced().cacheMiB();
+                if(next.brightnessMode()!=options.brightnessMode())interpolation.reset();
                 options=next;next.applyRenderer();
                 gdp.config(next.advanced().cacheMiB()*1048576,next.advanced().textureDepth());
                 if(rebuild)gdp.invalidateHostTextures();

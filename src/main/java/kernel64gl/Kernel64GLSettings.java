@@ -8,6 +8,31 @@ import java.util.Properties;
 /** Independent host settings; guest graphics state belongs to the independent Kernel64GL engine. */
 public final class Kernel64GLSettings {
     public static final Path FILE = Path.of("Kernel64GL.config");
+    public enum BrightnessMode {
+        BRIGHT("Bright", 1.0f, 1.0f),
+        N64_HARDWARE("N64 Hardware", 0.86f, 0.58f),
+        WII_VIRTUAL_CONSOLE("Wii Virtual Console", 0.72f, 0.50f);
+
+        private final String label;
+        private final float highlightGain;
+        private final float shadowRatio;
+
+        BrightnessMode(String label, float highlightGain, float shadowRatio) {
+            this.label = label;
+            this.highlightGain = highlightGain;
+            this.shadowRatio = shadowRatio;
+        }
+
+        @Override public String toString() { return label; }
+
+        private static BrightnessMode load(Properties properties) {
+            try {
+                return valueOf(properties.getProperty("brightnessMode", BRIGHT.name()).trim());
+            } catch (IllegalArgumentException invalid) {
+                return BRIGHT;
+            }
+        }
+    }
     public record Advanced(int cacheMiB,int textureDepth,boolean forceBilinear,boolean textures,
             boolean depthTest,boolean culling,boolean cacheTextures,int debugView,int commandLimit,
             boolean pauseOnInvalid,boolean diagnostics,int messageLimit,int batchTriangles) {
@@ -21,15 +46,20 @@ public final class Kernel64GLSettings {
     public static Advanced corruptionDefaults(){return new Advanced(32,1,false,true,true,true,true,0,65536,false,false,16,512);}
     public static Advanced inspectionDefaults(){return new Advanced(32,1,false,true,true,false,false,1,65536,true,true,32,256);}
     public record Options(int width, int height, boolean lockWindow, boolean alwaysOnTop,
-                          boolean fog, boolean bilinear, boolean wireframe, boolean vsync, Advanced advanced, boolean colorBufferFeedback) {
+                          boolean fog, boolean bilinear, boolean wireframe, boolean vsync, Advanced advanced,
+                          boolean colorBufferFeedback, BrightnessMode brightnessMode) {
         public Options(int width,int height,boolean lockWindow,boolean alwaysOnTop,boolean fog,boolean bilinear,boolean wireframe,boolean vsync){this(width,height,lockWindow,alwaysOnTop,fog,bilinear,wireframe,vsync,advancedDefaults());}
         public Options(int width,int height,boolean lockWindow,boolean alwaysOnTop,boolean fog,boolean bilinear,boolean wireframe,boolean vsync,Advanced advanced) {
             this(width,height,lockWindow,alwaysOnTop,fog,bilinear,wireframe,vsync,advanced,false);
+        }
+        public Options(int width,int height,boolean lockWindow,boolean alwaysOnTop,boolean fog,boolean bilinear,boolean wireframe,boolean vsync,Advanced advanced,boolean colorBufferFeedback) {
+            this(width,height,lockWindow,alwaysOnTop,fog,bilinear,wireframe,vsync,advanced,colorBufferFeedback,BrightnessMode.BRIGHT);
         }
         public Options {
             if(width<320 || width>3840 || height<240 || height>2160)
                 throw new IllegalArgumentException("Resolution must be between 320 x 240 and 3840 x 2160");
             java.util.Objects.requireNonNull(advanced);
+            java.util.Objects.requireNonNull(brightnessMode);
         }
         public void applyRenderer() {
             RendererSettings.windowWidth=width;RendererSettings.windowHeight=height;
@@ -44,6 +74,8 @@ public final class Kernel64GLSettings {
             RendererSettings.diagnostics=advanced.diagnostics;RendererSettings.messageLimit=advanced.messageLimit;
             RendererSettings.batchTriangles=advanced.batchTriangles;
             RendererSettings.colorBufferFeedback=colorBufferFeedback;
+            RendererSettings.brightnessGain=brightnessMode.highlightGain;
+            RendererSettings.brightnessShadowRatio=brightnessMode.shadowRatio;
         }
     }
     public static Options defaults() { return new Options(640,480,false,false,true,true,false,false); }
@@ -65,7 +97,8 @@ public final class Kernel64GLSettings {
             new Advanced(number(p,"cacheMiB",32,16,256),number(p,"textureDepth",1,0,2),flag(p,"forceBilinear",false),
                 flag(p,"textures",true),flag(p,"depthTest",true),flag(p,"culling",true),flag(p,"cacheTextures",true),
                 number(p,"debugView",0,0,4),number(p,"commandLimit",262144,4096,1048576),flag(p,"pauseOnInvalid",false),
-                flag(p,"diagnostics",true),number(p,"messageLimit",64,1,256),number(p,"batchTriangles",512,16,512)),flag(p,"colorBufferFeedback",false));
+                flag(p,"diagnostics",true),number(p,"messageLimit",64,1,256),number(p,"batchTriangles",512,16,512)),
+            flag(p,"colorBufferFeedback",false),BrightnessMode.load(p));
     }
     public static void save(Options options)throws IOException {
         Properties p=new Properties();
@@ -74,6 +107,7 @@ public final class Kernel64GLSettings {
         p.setProperty("fog",Boolean.toString(options.fog()));p.setProperty("bilinear",Boolean.toString(options.bilinear()));
         p.setProperty("wireframe",Boolean.toString(options.wireframe()));p.setProperty("vsync",Boolean.toString(options.vsync()));
         p.setProperty("colorBufferFeedback",Boolean.toString(options.colorBufferFeedback()));
+        p.setProperty("brightnessMode",options.brightnessMode().name());
         Advanced a=options.advanced();
         p.setProperty("cacheMiB",Integer.toString(a.cacheMiB));p.setProperty("textureDepth",Integer.toString(a.textureDepth));
         p.setProperty("forceBilinear",Boolean.toString(a.forceBilinear));p.setProperty("textures",Boolean.toString(a.textures));

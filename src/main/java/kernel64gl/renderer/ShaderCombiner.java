@@ -18,6 +18,8 @@ public final class ShaderCombiner extends Combiners {
     private int mipTransformLocation;
     private boolean usesLod;
     private int viewLocation,texturesLocation,lastView=-1,lastTextures=-1;
+    private int brightnessLocation;
+    private float lastBrightness, lastShadowRatio;
     private static final String VERTEX="""
         #version 120
         varying vec4 shade;
@@ -38,6 +40,7 @@ public final class ShaderCombiner extends Combiners {
         uniform int debugView,texturesEnabled;
         uniform vec4 primitiveColor,environmentColor;
         uniform float primitiveLod;
+        uniform vec2 brightness;
         uniform vec4 lodScale;
         uniform int pairedLodEnabled;
         float lodFraction;
@@ -80,6 +83,8 @@ public final class ShaderCombiner extends Combiners {
                 result=clamp(vec4(color,a),0.0,1.0);
             }
             if(fogEnabled!=0)result.rgb=mix(result.rgb,gl_Fog.color.rgb,clamp(fogAmount,0.0,1.0));
+            float peak=max(result.r,max(result.g,result.b));
+            result.rgb*=brightness.x*mix(brightness.y,1.0,peak);
             if(debugView==1)result=vec4(shade.rgb,1.0);
             else if(debugView==2)result=vec4(t0.rgb,1.0);
             else if(debugView==3)result=vec4(vec3(fogAmount),1.0);
@@ -108,6 +113,9 @@ public final class ShaderCombiner extends Combiners {
         lodLocation=gl.glGetUniformLocation(program,"primitiveLod");fogLocation=gl.glGetUniformLocation(program,"fogEnabled");
         lodScaleLocation=gl.glGetUniformLocation(program,"lodScale");lodEnabledLocation=gl.glGetUniformLocation(program,"pairedLodEnabled");
         viewLocation=gl.glGetUniformLocation(program,"debugView");texturesLocation=gl.glGetUniformLocation(program,"texturesEnabled");
+        brightnessLocation=gl.glGetUniformLocation(program,"brightness");
+        lastBrightness=lastShadowRatio=-1.0f;
+        updateBrightness(gl);
         gl.glUniform1i(viewLocation,RendererSettings.debugView);lastView=RendererSettings.debugView;
         gl.glUniform1i(texturesLocation,RendererSettings.textures?1:0);lastTextures=RendererSettings.textures?1:0;
         gl.glUniform1i(gl.glGetUniformLocation(program,"texture0"),0);gl.glUniform1i(gl.glGetUniformLocation(program,"texture1"),1);
@@ -126,11 +134,22 @@ public final class ShaderCombiner extends Combiners {
         gl.glUseProgram(program);gl.glUniform4f(primitiveLocation,primColor.r,primColor.g,primColor.b,primColor.a);
         gl.glUniform4f(environmentLocation,envColor[0],envColor[1],envColor[2],envColor[3]);gl.glUniform1f(lodLocation,primColor.l);
     }
+    private void updateBrightness(GL gl) {
+        boolean enabled=OpenGlGdp.applyBrightnessToOutput();
+        float gain=enabled?RendererSettings.brightnessGain:1.0f;
+        float shadow=enabled?RendererSettings.brightnessShadowRatio:1.0f;
+        if(lastBrightness!=gain || lastShadowRatio!=shadow){
+            gl.glUniform2f(brightnessLocation,gain,shadow);
+            lastBrightness=gain;
+            lastShadowRatio=shadow;
+        }
+    }
     @Override public void beginTextureUpdate(GL gl) {}
     @Override public void endTextureUpdate(GL gl) {}
     public static void beforeDraw(boolean geometry) {
         if(OpenGlGdp.combiners instanceof ShaderCombiner shader) {
             GL gl=OpenGlGdp.gl;gl.glUseProgram(shader.program);
+            shader.updateBrightness(gl);
             var cache=OpenGlGdp.cache;
             int lod = 0;
             if (geometry && shader.usesLod && shader.usesT0 && shader.usesT1

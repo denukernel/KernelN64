@@ -96,6 +96,8 @@ public final class ColorBufferFeedback {
 
     static void drawn() { if (bound) dirty = true; }
 
+    static boolean isBound() { return bound; }
+
     private static void save() {
         if (!dirty) return;
         int width = targetWidth;

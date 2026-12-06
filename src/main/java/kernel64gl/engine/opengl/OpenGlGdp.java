@@ -353,9 +353,21 @@ public class OpenGlGdp {
         gl.glDepthMask(depthUpdate);
     }
     
+    /** Apply display brightness only to normal gameplay on the main drawable. */
+    public static boolean applyBrightnessToOutput() {
+        return !ColorBufferFeedback.isBound() && RendererSettings.debugView == 0;
+    }
+
     // called by Gdp.fillRectangle
     public static void OGL_ClearColorBuffer(float[] color) {
-        gl.glClearColor(color[0], color[1], color[2], 1.0f);
+        float gain = 1.0f;
+        if (applyBrightnessToOutput()) {
+            // Match the shader curve and scale all channels together to preserve hue.
+            float peak = Math.max(color[0], Math.max(color[1], color[2]));
+            float shadow = RendererSettings.brightnessShadowRatio;
+            gain = RendererSettings.brightnessGain * (shadow + (1.0f - shadow) * peak);
+        }
+        gl.glClearColor(color[0] * gain, color[1] * gain, color[2] * gain, 1.0f);
         gl.glClear(GL.GL_COLOR_BUFFER_BIT);
     }
     

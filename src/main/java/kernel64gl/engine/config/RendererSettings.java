@@ -2,6 +2,8 @@ package kernel64gl.engine.config;
 /** Runtime settings owned exclusively by Kernel64GL. Persistence lives in Kernel64GLSettings. */
 public final class RendererSettings {
     public static volatile boolean colorBufferFeedback;
+    public static float brightnessGain=1.0f;
+    public static float brightnessShadowRatio=1.0f;
  public static boolean enableFog=true,bilinear=true,wireframe=false;
  public static int windowWidth=640,windowHeight=480;
  public static boolean lockWindow=false,alwaysOnTop=false;
