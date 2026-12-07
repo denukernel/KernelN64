@@ -21,16 +21,25 @@
 package kernel64gl.engine.rsp;
 
 import kernel64gl.engine.core.Gbi;
+import kerneln64.scripting.LuaPluginHooks;
+import kerneln64.scripting.LuaPluginTransforms;
 import static kernel64gl.engine.rsp.Gsp.*;
 
 /** Vertex decoding, lighting, transformation, and clipping. */
 final class GspVertexProcessor {
     private GspVertexProcessor() {}
 
+	private static boolean usesLighting(Gsp state) {
+		return LuaPluginHooks.vertexLighting((state.geometryMode & Gbi.G_LIGHTING) != 0);
+	}
+
 	static void gSPVertex(Gsp state, int address, int n, int v0) {
 		if (address < 0 || n < 0 || v0 < 0 || (long) address + 16L * n > state.rdramSize)
 			return;
 		if ((long) n + v0 <= state.vertices.length) {
+			boolean lighting = usesLighting(state);
+			boolean transform = LuaPluginTransforms.hasVertexHooks();
+			int start = address;
 			SPVertex vertex;
 			for (int i = v0; i < n + v0; i++) {
 				vertex = state.vertices[i];
@@ -42,7 +51,7 @@ final class GspVertexProcessor {
 				vertex.tex[0] = state.rdram.getShort(address + 8) * Gbi.FIXED2FLOATRECIP5;
 				vertex.tex[1] = state.rdram.getShort(address + 10) * Gbi.FIXED2FLOATRECIP5;
 
-				if ((state.geometryMode & Gbi.G_LIGHTING) != 0) {
+				if (lighting) {
 					vertex.norm[0] = state.rdram.get(address + 12);
 					vertex.norm[1] = state.rdram.get(address + 13);
 					vertex.norm[2] = state.rdram.get(address + 14);
@@ -54,9 +63,10 @@ final class GspVertexProcessor {
 					vertex.color[3] = (state.rdram.get(address + 15) & 0xFF) * 0.0039215689f;
 				}
 
-				state.gSPProcessVertex(vertex);
+				if (!transform) state.gSPProcessVertex(vertex, lighting);
 				address += 16;
 			}
+			if (transform) processVertexBatch(state, start, n, v0, lighting);
 		}
 	}
 
@@ -67,6 +77,7 @@ final class GspVertexProcessor {
 		if (v0 - n < 0)
 			return;
 
+		boolean lighting = usesLighting(state);
 		for (int i = 0; i < (n << 4); i += 16) {
 			SPVertex vertex = state.vertices[v0 - n + (i >> 4)];
 			vertex.vtx[0] = (float) state.rdram.asShortBuffer().get(((address + i) >> 1) + 0);
@@ -76,6 +87,20 @@ final class GspVertexProcessor {
 			vertex.tex[0] = (float) state.rdram.asShortBuffer().get(((address + i) >> 1) + 4) * 0.03125f;
 			vertex.tex[1] = (float) state.rdram.asShortBuffer().get(((address + i) >> 1) + 5) * 0.03125f;
 			vertex.color[3] = (state.rdram.get((address + i) + 15) & 0xFF) * 0.0039215689f;
+			vertex.color[0] = (state.rdram.get((address + i) + 12) & 0xFF) * 0.0039215689f;
+			vertex.color[1] = (state.rdram.get((address + i) + 13) & 0xFF) * 0.0039215689f;
+			vertex.color[2] = (state.rdram.get((address + i) + 14) & 0xFF) * 0.0039215689f;
+			if (lighting) {
+				int shift = (v0 - n) << 1;
+				vertex.norm[0] = state.rdram.get(state.uc8_normale_addr + (i >> 3) + shift);
+				vertex.norm[1] = state.rdram.get(state.uc8_normale_addr + (i >> 3) + shift + 1);
+				vertex.norm[2] = (byte) (vertex.flag & 0xff);
+			}
+		}
+
+		LuaPluginTransforms.vertices(address, n, lighting, i -> vertexFields(state.vertices[v0 - n + i]));
+		for (int i = v0 - n; i < v0; i++) {
+			SPVertex vertex = state.vertices[i];
 
 			Math3D.transformVertex(vertex.vtx, state.matrix.combined);
             vertex.exportVertex.remember(vertex.vtx, state.matrix.projection);
@@ -103,16 +128,7 @@ final class GspVertexProcessor {
 			else
 				vertex.clip[2] = 0.0f;
 
-			vertex.color[0] = (state.rdram.get((address + i) + 12) & 0xFF) * 0.0039215689f;
-			vertex.color[1] = (state.rdram.get((address + i) + 13) & 0xFF) * 0.0039215689f;
-			vertex.color[2] = (state.rdram.get((address + i) + 14) & 0xFF) * 0.0039215689f;
-
-			if ((state.geometryMode & 0x00020000 /* Gbi.G_LIGHTING */) != 0) {
-				int shift = (v0 - n) << 1;
-				vertex.norm[0] = state.rdram.get(state.uc8_normale_addr + (i >> 3) + shift + 0);
-				vertex.norm[1] = state.rdram.get(state.uc8_normale_addr + (i >> 3) + shift + 1);
-				vertex.norm[2] = (byte) (vertex.flag & 0xff);
-
+			if (lighting) {
 				Math3D.transformVector(vertex.norm, state.matrix.modelView[state.matrix.modelViewi]);
 				Math3D.normalize(vertex.norm);
 				if ((state.geometryMode & 0x00080000 /* Gbi.G_TEXTURE_GEN_LINEAR */) != 0) {
@@ -201,6 +217,9 @@ final class GspVertexProcessor {
 			return;
 
 		if ((n + v0) < (80)) {
+			boolean lighting = usesLighting(state);
+			boolean transform = LuaPluginTransforms.hasVertexHooks();
+			int start = address;
 			SPVertex vertex;
 			for (int i = v0; i < n + v0; i++) {
 				vertex = state.vertices[i];
@@ -208,7 +227,7 @@ final class GspVertexProcessor {
 				vertex.vtx[1] = state.rdram.getShort((address + 2) ^ 2);
 				vertex.vtx[2] = state.rdram.getShort((address + 4) ^ 2);
 
-				if ((state.geometryMode & Gbi.G_LIGHTING) != 0) {
+				if (lighting) {
 					vertex.norm[0] = state.rdram.get((address + 6) ^ 3);
 					vertex.norm[1] = state.rdram.get((address + 7) ^ 3);
 					vertex.norm[2] = state.rdram.get((address + 8) ^ 3);
@@ -220,12 +239,22 @@ final class GspVertexProcessor {
 					vertex.color[3] = (state.rdram.get((address + 9) ^ 3) & 0xFF) * 0.0039215689f;
 				}
 
-				state.gSPProcessVertex(vertex);
+				if (!transform) state.gSPProcessVertex(vertex, lighting);
 				address += 10;
 			}
+			if (transform) processVertexBatch(state, start, n, v0, lighting);
 		}
 
 		state.vertexi += n;
+	}
+
+	private static void processVertexBatch(Gsp state, int address, int count, int first, boolean lighting) {
+		LuaPluginTransforms.vertices(address, count, lighting, i -> vertexFields(state.vertices[first + i]));
+		for (int i = first; i < first + count; i++) state.gSPProcessVertex(state.vertices[i], lighting);
+	}
+
+	private static float[][] vertexFields(SPVertex vertex) {
+		return new float[][] {vertex.vtx, vertex.norm, vertex.tex, vertex.color};
 	}
 
 	static void gSPModifyVertex(Gsp state, int vtx, int where, int val) {
@@ -249,7 +278,7 @@ final class GspVertexProcessor {
 		}
 	}
 
-	static void gSPProcessVertex(Gsp state, SPVertex vert) {
+	static void gSPProcessVertex(Gsp state, SPVertex vert, boolean lighting) {
 		float intensity;
 		float r, g, b;
 
@@ -271,7 +300,7 @@ final class GspVertexProcessor {
 			vert.vtx[2] = -vert.vtx[3];
 		}
 
-		if ((state.geometryMode & Gbi.G_LIGHTING) != 0) {
+		if (lighting) {
 			Math3D.transformVector(vert.norm, state.matrix.modelView[state.matrix.modelViewi]);
 			Math3D.normalize(vert.norm);
 

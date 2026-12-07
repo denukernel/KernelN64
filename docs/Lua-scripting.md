@@ -178,6 +178,115 @@ accepts -16 to 16. the optional signed 32-bit seed defaults to 0. pass
 `nil` to release this projection. stopping the script or calling
 `corruptor.clear()` also releases it.
 
+## plugin task callbacks
+
+`video.on_task(callback_or_nil)` and `audio.on_task(callback_or_nil)` run on the
+emulation thread immediately before the active plugin processes a graphics or
+audio rsp task. each callback receives `(data_address, data_size)`, the unsigned
+32-bit fields from the rsp task header. the size can be zero, and the fields
+come from the guest. validate the range and microcode format before using them
+with `memory`. an audio task contains commands for the game audio microcode.
+savestate operations must run outside these callbacks. pass `nil` to unregister.
+
+`video.set_vertex_lighting(enabled_or_nil)` overrides the lighting decision for
+newly decoded vertices. `false` uses the unlit vertex path, `true` selects the
+lit path, and `nil` restores the guest setting. to recreate the old bowser
+rainbow glint, use `video.set_vertex_lighting(false)`. meshes that pack normals
+in their color bytes will display those bytes as rgb.
+
+`video.set_color(kind, rgb_or_nil)` replaces the rgb operand of matching rdp
+color commands as the renderer decodes them. the kinds are `"primitive"`,
+`"environment"`, `"fog"`, and `"blend"`. use a packed `0xRRGGBB` integer or
+`nil` to release the override. the command retains its original alpha and the
+guest display list stays intact. renderer overrides apply in kernel64gl,
+gln64j, and direct3d 11.
+
+settings changed inside `video.on_task` take effect for that task and carry
+forward until changed or released. the last running script in group order
+wins for each setting. stopping it releases its settings for subsequent tasks.
+
+this example changes primitive and environment colors every eight frames.
+edit the seed or interval and restart the script to change the pattern.
+
+```lua
+local seed = 42
+local frames_per_color = 8
+local last_step
+
+local function reset()
+    math.randomseed(seed)
+    last_step = nil
+end
+
+reset()
+event.onloadstate(reset)
+video.on_task(function()
+    local step = math.floor(emu.framecount() / frames_per_color)
+    if step == last_step then return end
+    last_step = step
+    video.set_color("primitive", math.random(0, 0xffffff))
+    video.set_color("environment", math.random(0, 0xffffff))
+end)
+```
+
+## plugin data callbacks
+
+graphics hooks run during synchronous rendering in kernel64gl, gln64j, and
+direct3d 11. audio command hooks run in the shared audio hle decoder used by
+azi audio and basic audio. pcm hooks run when either of those audio plugins
+copies a buffer for playback. use task or frame callbacks for guest memory
+access, controller reads, and savestate operations. plugin data callbacks
+work with their arguments and lua state. pass `nil` in place of a callback to
+remove it. scripts compose in group order and stopping one releases its hooks.
+
+| registration | callback arguments | edits |
+| --- | --- | --- |
+| `video.on_command(kind, callback)` | `word, address, first_word` | return a replacement unsigned 32-bit second word or `nil`. use `"primitive"`, `"environment"`, `"fog"`, `"blend"`, or `"tile"`. colors use `0xRRGGBBAA`. tile callbacks can change the s and t shift fields, with load tile 7 excluded. |
+| `video.on_vertices(callback)` | `vertices, address, lighting` | edit the vertex tables in place. fields are model-space `x, y, z`, texture `s, t`, and alpha `a`. unlit vertices expose `r, g, b`, while lit vertices expose `nx, ny, nz`. rgb and alpha use 0 to 1. generated texture coordinates can replace `s, t` during lighting. |
+| `video.on_texture(callback)` | `pixels, width, height, format, size, crc` | edit the one-based, row-major table of unsigned `0xRRGGBBAA` pixels. dimensions include renderer padding. format and size are the n64 image format and texel-size codes. uploads larger than 65,536 pixels are skipped. |
+| `audio.on_command(kind, callback)` | `operand, abi, address` | use `"mix"` for signed gain or `"resample"` for unsigned pitch, both in q1.15 units. return a replacement operand or `nil`. abi is 1, 2, or 3. pitch is limited by the remaining resampler buffer. |
+| `audio.on_samples(callback)` | `samples, sample_rate, frames` | edit the one-based interleaved left/right table of signed 16-bit samples. each block contains up to 256 stereo frames at the guest playback rate, before host resampling or output volume. |
+
+vertex, texture, and pcm callbacks can return `false` to discard their edits.
+keep the original table length. invalid values stop the offending script and
+discard its changes for that command or buffer block.
+
+texture uploads are cached for the current callbacks. call
+`video.invalidate_textures()` from a frame or task callback if your texture
+effect changes. changing a texture callback or stopping its script also
+invalidates its cached results.
+
+## display list exclusion
+
+`video.set_display_list_mode(address, mode_or_nil)` selects a mode for one
+eight-byte-aligned list entry address in rdram. use the physical address,
+or its kseg0 or kseg1 alias. use `"hide"` to suppress list geometry,
+`"exclude"` to ignore the list invocation, `"normal"` to explicitly allow
+it, or `nil` to remove the setting.
+
+`video.on_display_list(callback_or_nil)` receives
+`(physical_address, depth, kind)` before the renderer enters a list. depth
+starts at zero. kinds are `"root"`, `"call"`, `"branch"`, and `"dma"`.
+return `"hide"`, `"exclude"`, or `"normal"` to choose that mode for the entry, or
+`nil` to keep the address setting. scripts are applied in group order.
+a hidden list also hides its descendants, including tail branches.
+returning to a caller restores the caller visibility.
+
+hidden lists still execute their commands and preserve renderer state.
+their rsp triangles and lines are excluded from rendering. rdp rectangles,
+framebuffer clears, and game collision continue normally. this works with
+kernel64gl, gln64j, and direct3d 11.
+
+when a call, branch, or dma invocation is excluded, the renderer continues
+with the command after it. the excluded list contributes neither draws nor
+state changes, including any rdp rectangles it would have submitted. root
+tasks use `"hide"` in place of `"exclude"` so they can still execute sync
+commands.
+
+to identify a list for an address rule, log its entries with
+`print(string.format("%08x %d %s", address, depth, kind))` in a callback
+and use the display list inspector to correlate the address with its geometry.
+
 ## instruction callbacks
 
 `event.oninstruction(pc, word, callback, output_register)` runs a callback

@@ -25,6 +25,7 @@ import kerneln64.ui.EmulationStatus;
 import kerneln64.memory.Memory;
 import kerneln64.cpu.Registers;
 import kerneln64.Main;
+import kerneln64.scripting.LuaPluginHooks;
 
 
 import java.nio.ByteBuffer;
@@ -161,7 +162,7 @@ public class Rsp {
                         long profileStart = System.nanoTime();
                         long time = System.currentTimeMillis();
                         if (gfx != null) {
-                            gfx.processDList();
+                            LuaPluginHooks.processVideo(gfx, dMem.getInt(0xFF0), dMem.getInt(0xFF4));
                             graphicsTasks.incrementAndGet();
                         }
                         regSP[SP_STATUS_REG] |= 0x0203;
@@ -188,8 +189,10 @@ public class Rsp {
 
                         long profileStart = System.nanoTime();
                         long time = System.currentTimeMillis();
-                        if (audio != null)
+                        if (audio != null) {
+                            LuaPluginHooks.beforeAudioTask(dMem.getInt(0xFF0), aListLen);
                             audio.processAList();
+                        }
                         regSP[SP_STATUS_REG] |= 0x0203;
                         if ((regSP[SP_STATUS_REG] & SP_STATUS_INTR_BREAK) != 0) {
                             regMI[Registers.MI_INTR_REG] |= R4300i_SP_INTR;

@@ -275,6 +275,37 @@ public final class LuaScripts {
             if (hook != null) session.runInstruction(hook);
         }
     }
+    static void runPluginTask(Cpu cpu, boolean video, int address, int length) {
+        for (Session session : active) {
+            if (!session.acceptsPluginTask(cpu)) continue;
+            LuaValue callback = video ? session.onVideoTask : session.onAudioTask;
+            if (callback.isnil()) continue;
+            session.execute(() -> {
+                session.pluginCallback = true;
+                try {
+                    callback.call(LuaValue.valueOf((double) Integer.toUnsignedLong(address)),
+                            LuaValue.valueOf((double) Integer.toUnsignedLong(length)));
+                } finally {
+                    session.pluginCallback = false;
+                }
+            }, false);
+        }
+    }
+
+    static LuaPluginHooks.VideoOverrides videoOverrides(Cpu cpu) {
+        Boolean lighting = null;
+        Map<Integer, Integer> colors = null;
+        for (Session session : active) {
+            if (!session.acceptsPluginTask(cpu)) continue;
+            if (session.vertexLighting != null) lighting = session.vertexLighting;
+            if (!session.videoColors.isEmpty()) {
+                if (colors == null) colors = new HashMap<>();
+                colors.putAll(session.videoColors);
+            }
+        }
+        if (lighting == null && colors == null) return LuaPluginHooks.VideoOverrides.NONE;
+        return new LuaPluginHooks.VideoOverrides(lighting, colors == null ? Map.of() : Map.copyOf(colors));
+    }
     public static void stopped(Cpu cpu){stopEpoch.incrementAndGet();for(Session s:reversedActive())if(s.cpu==cpu)finish(s,"rom ended");}
     public static void applyInput(int controller,Buttons keys){
         if(controller<0||controller>=4)return;
@@ -297,6 +328,7 @@ public final class LuaScripts {
             session.status=why;
         }
         Arrays.fill(session.inputs,null);session.stopRequested=false;session.prints=session.ioCalls=0;session.finishing=true;
+        if (!session.onTexture.isnil()) LuaPluginHooks.invalidateTextures();
         try{if(!session.onStop.isnil()){session.budget.begin(Budget.DEFAULT);session.onStop.call();session.budget.verify();}}
         catch(RuntimeException|ScriptAbort|StackOverflowError failure){error(session,"onstop: "+LuaDiagnostics.failure(failure));}
         finally{
@@ -313,6 +345,18 @@ public final class LuaScripts {
         log(session,why);
     }
     private static final class ScriptAbort extends Error{ScriptAbort(String message){super(message);}}
+    static List<Session> pluginSessions() {
+        return active;
+    }
+
+    static void finishPluginCallbacks(Cpu cpu) {
+        for (Session session : active) {
+            if (session.cpu == cpu && session.stopRequested) {
+                finish(session, session.pluginFailure == null ? "stopped" : session.pluginFailure);
+            }
+        }
+    }
+
     static final class Session {
         final Cpu cpu;final Memory memory;final String id,name;final Script definition;final Globals globals=new Globals();
         final Budget budget=new Budget(this);final Input[] inputs=new Input[4];
@@ -323,6 +367,17 @@ public final class LuaScripts {
         final CorruptorHooks corruptorHooks = new CorruptorHooks();
         final ArrayDeque<String> lines=new ArrayDeque<>(),errors=new ArrayDeque<>();
         LuaValue onFrame=LuaValue.NIL,onLoad=LuaValue.NIL,onStop=LuaValue.NIL;
+        LuaValue onVideoTask = LuaValue.NIL, onAudioTask = LuaValue.NIL;
+        Boolean vertexLighting;
+        final Map<Integer, Integer> videoColors = new HashMap<>();
+        boolean pluginCallback;
+        boolean transformCallback;
+        String pluginFailure;
+        final Map<Integer, LuaValue> videoCommands = new HashMap<>();
+        final Map<Integer, LuaPluginTransforms.DisplayListMode> displayListModes = new HashMap<>();
+        LuaValue onDisplayList = LuaValue.NIL;
+        final Map<Integer, LuaValue> audioCommands = new HashMap<>();
+        LuaValue onVertices = LuaValue.NIL, onTexture = LuaValue.NIL, onSamples = LuaValue.NIL;
         Boolean frameInterpolation;
         volatile boolean stopRequested;
         volatile String status="running";
@@ -336,6 +391,39 @@ public final class LuaScripts {
             if (script.folder() != null) script.folder().install(this);
         }
         void execute(Runnable action){execute(action, true);}
+        boolean acceptsPluginTask(Cpu currentCpu) {
+            return cpu == currentCpu && !stateRestored && !stopRequested;
+        }
+        void requireOutsideTransform() {
+            if (transformCallback) throw new LuaError("this operation must run outside a plugin data callback");
+        }
+
+        void transform(Runnable action) {
+            budget.begin(Budget.TRANSFORM);
+            prints = ioCalls = 0;
+            transformCallback = true;
+            try {
+                action.run();
+                budget.verify();
+            } catch (ScriptAbort failure) {
+                if (!stopRequested) {
+                    error(this, failure.getMessage());
+                    pluginFailure = "execution limit reached";
+                }
+                stopRequested = true;
+            } catch (RuntimeException | StackOverflowError failure) {
+                error(this, "plugin callback: " + LuaDiagnostics.failure(failure));
+                pluginFailure = "script error";
+                stopRequested = true;
+            } finally {
+                transformCallback = false;
+            }
+        }
+
+        boolean acceptTransformResult() {
+            budget.verify();
+            return !stopRequested;
+        }
         void runInstruction(InstructionHook hook) {
             execute(() -> {
                 instructionCallback = true;
@@ -366,6 +454,7 @@ public final class LuaScripts {
         record Limit(int instructions, int millis) {}
         static final Limit DEFAULT = new Limit(100_000, 150);
         static final Limit FRAME = new Limit(8_000_000, 500);
+        static final Limit TRANSFORM = new Limit(2_000_000, 100);
         final Session session;int remaining;long deadline;
         private Limit limit;
         Budget(Session session){this.session=session;}
@@ -382,7 +471,9 @@ public final class LuaScripts {
             return new ScriptAbort(message + "\n" + traceback(1));
         }
         void hostIo(Runnable action){
+            session.requireOutsideTransform();
             if(session.instructionCallback)throw new LuaError("state operations must run outside an instruction callback");
+            if(session.pluginCallback)throw new LuaError("state operations must run outside a plugin task callback");
             if(++session.ioCalls>2)throw new LuaError("at most two state operations per callback");
             long before=System.nanoTime();try{action.run();}finally{deadline+=System.nanoTime()-before;}
         }

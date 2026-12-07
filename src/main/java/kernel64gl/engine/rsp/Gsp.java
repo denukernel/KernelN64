@@ -29,6 +29,8 @@ import kernel64gl.engine.rdp.Gdp;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import javax.media.opengl.GL;
+import kerneln64.scripting.LuaPluginTransforms;
+import kerneln64.scripting.LuaPluginTransforms.DisplayListMode;
 
 
 /** State owner and command facade; implementation helpers share this state.
@@ -169,6 +171,7 @@ public class Gsp {
 	public int changed;
 
 	private int[] PC = new int[18];
+	private final boolean[] hiddenDisplayLists = new boolean[PC.length];
 	private int PCi;
 	private int cmd;
 	int nextCmd;
@@ -334,6 +337,7 @@ public class Gsp {
 	public void RSP_ProcessDList() {
 		PC[0] = dmem.getInt(0x0FF0);
 		PCi = 0;
+		hiddenDisplayLists[0] = LuaPluginTransforms.displayListMode(PC[0], 0, "root") != DisplayListMode.NORMAL;
 
 		byte[] ram = rdram.array();
 
@@ -359,6 +363,7 @@ public class Gsp {
 					| (ram[pAddr + 7] & 0xff);
 			cmd = (w0 >> 24) & Gbi.SR_MASK_8; // &0xff
 			w1 = kerneln64.corruptor.Corruptor.command(pAddr, cmd, w1);
+			w1 = kerneln64.scripting.LuaPluginTransforms.videoCommand(pAddr, cmd, w0, w1);
             kerneln64.cheats.Sm64SceneGfxCodes.observe(pAddr,w0,w1,segment[7],gbi.current!=null && gbi.current.type==Microcode.F3D);
 
 			PC[PCi] += 8;
@@ -424,8 +429,12 @@ public class Gsp {
 		if (!validCommandAddress(address))
 			return;
 		if (PCi < StrictMath.min(PC.length, pcStackSize) - 1) {
+			DisplayListMode mode = LuaPluginTransforms.displayListMode(address, PCi + 1, "call");
+			if (mode == DisplayListMode.EXCLUDE) return;
+			boolean inherited = displayListHidden();
 			PCi++;
 			PC[PCi] = address;
+			hiddenDisplayLists[PCi] = inherited || mode == DisplayListMode.HIDE;
 		}
 	}
 
@@ -433,7 +442,18 @@ public class Gsp {
 	public void gSPBranchList(int address) {
 		if (!validCommandAddress(address))
 			return;
+		branchDisplayList(address);
+	}
+
+	private void branchDisplayList(int address) {
+		DisplayListMode mode = LuaPluginTransforms.displayListMode(address, PCi, "branch");
+		if (mode == DisplayListMode.EXCLUDE) return;
 		PC[PCi] = address;
+		hiddenDisplayLists[PCi] |= mode == DisplayListMode.HIDE;
+	}
+
+	boolean displayListHidden() {
+		return hiddenDisplayLists[PCi];
 	}
 
 	// called by F3d
@@ -604,8 +624,7 @@ public class Gsp {
 	public void gSPBranchLessZ(int address, int vtx, float zval) {
 		if ((address + 8) > rdramSize)
 			return;
-		if (vertices[vtx].vtx[2] <= zval)
-			PC[PCi] = address;
+		if (vertices[vtx].vtx[2] <= zval) branchDisplayList(address);
 	}
 
 	// called by F3dex, F3dex2
@@ -679,9 +698,13 @@ public class Gsp {
 
 		int savedPCi = PCi;
 		int curDL = PC[PCi];
+		DisplayListMode mode = LuaPluginTransforms.displayListMode(start, PCi, "dma");
+		if (mode == DisplayListMode.EXCLUDE) return;
+		boolean savedVisibility = displayListHidden();
 		taskBudget.dmaDepth++;
 		try {
 		PC[PCi] = start;
+		hiddenDisplayLists[PCi] = savedVisibility || mode == DisplayListMode.HIDE;
 		while (PC[PCi] < end && takeCommand()) {
 			if (!validCommandAddress(PC[PCi]))
 				break;
@@ -690,6 +713,7 @@ public class Gsp {
 			int w1 = rdram.getInt(PC[PCi] + 4);
 			int opcode = (w0 >>> 24) & Gbi.SR_MASK_8;
 			w1 = kerneln64.corruptor.Corruptor.command(PC[PCi], opcode, w1);
+			w1 = kerneln64.scripting.LuaPluginTransforms.videoCommand(PC[PCi], opcode, w0, w1);
 
 			PC[PCi] += 8;
 			nextCmd = validCommandAddress(PC[PCi]) ? (rdram.getInt(PC[PCi]) >> 24) & Gbi.SR_MASK_8 : 0;
@@ -701,6 +725,7 @@ public class Gsp {
 		} finally {
 			PCi = savedPCi;
 			PC[PCi] = curDL;
+			hiddenDisplayLists[PCi] = savedVisibility;
 			taskBudget.dmaDepth--;
 		}
 	}
@@ -741,8 +766,8 @@ public class Gsp {
 
 	// Vertices
 
-	void gSPProcessVertex(SPVertex vert) {
-		GspVertexProcessor.gSPProcessVertex(this, vert);
+	void gSPProcessVertex(SPVertex vert, boolean lighting) {
+		GspVertexProcessor.gSPProcessVertex(this, vert, lighting);
 	}
 
 

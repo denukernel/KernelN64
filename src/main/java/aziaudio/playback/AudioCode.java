@@ -263,6 +263,7 @@ public class AudioCode {
 
 		byte[] start = new byte[length];
 		data.duplicate().clear().position(offset).get(start);
+		kerneln64.scripting.LuaPluginTransforms.samples(start, sampleRate);
 
         if (!running) {
             if (aiRegisters != null) aiRegisters[AudioPlugin.AI_STATUS_REG] = 0;

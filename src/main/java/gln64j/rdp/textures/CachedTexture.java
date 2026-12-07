@@ -32,6 +32,7 @@ public class CachedTexture {
 	public int address;
 	public int crc;
 	int corruptionVariant;
+	long luaTextureVersion;
 	public float offsetS;
 	public float offsetT;
 	public int maskS;
@@ -218,6 +219,8 @@ public class CachedTexture {
 		}
 
         kerneln64.corruptor.Corruptor.transformPixels(corruptionVariant, glType, realWidth, realHeight, dest);
+        if (luaTextureVersion != 0)
+            kerneln64.scripting.LuaPluginTransforms.texture(dest, glType, realWidth, realHeight, format, size, crc);
         upload.accept(glInternalFormat, realWidth, realHeight, glType, dest);
 	}
 
@@ -301,6 +304,8 @@ public class CachedTexture {
 		}
 
         kerneln64.corruptor.Corruptor.transformPixels(corruptionVariant, glType, realWidth, realHeight, dest);
+        if (luaTextureVersion != 0)
+            kerneln64.scripting.LuaPluginTransforms.texture(dest, glType, realWidth, realHeight, format, size, crc);
         upload.accept(glInternalFormat, realWidth, realHeight, glType, dest);
 	}
 

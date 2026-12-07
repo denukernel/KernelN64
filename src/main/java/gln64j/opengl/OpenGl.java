@@ -159,6 +159,7 @@ public class OpenGl {
 				Rsp.gdp.gDPPipelineMode(Gbi.G_PM_NPRIMITIVE);
 
 				Rsp.gsp.loadUcode(uc_start, uc_dstart);
+				OpenGlGdp.cache.setLuaTextureVersion(kerneln64.scripting.LuaPluginTransforms.textureVersion());
 				Rsp.gsp.RSP_ProcessDList();
 
     }

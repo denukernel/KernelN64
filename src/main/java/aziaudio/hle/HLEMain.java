@@ -94,7 +94,8 @@ public class HLEMain {
         ABI1.loopval = 0;
         ListLen = ListLen >>> 2;
 
-        switch (audio_ucode_detect()) {
+        int abi = audio_ucode_detect();
+        switch (abi) {
             case 1: // mario ucode
                 ABI = ABI1.ABI1;
 
@@ -108,17 +109,26 @@ public class HLEMain {
 
                 break;
             default: {
-                System.out.println("unknown audio ucode: " + audio_ucode_detect());
+                System.out.println("unknown audio ucode: " + abi);
                 return;
             }
         }
 
-        for (int x = 0; x < ListLen; x += 2) {
-            int pAddr = List + (x << 2);
-            inst1 = (ram[pAddr] << 24) | ((ram[pAddr + 1] & 0xff) << 16) | ((ram[pAddr + 2] & 0xff) << 8) | (ram[pAddr + 3] & 0xff);
-            inst2 = (ram[pAddr + 4] << 24) | ((ram[pAddr + 5] & 0xff) << 16) | ((ram[pAddr + 6] & 0xff) << 8) | (ram[pAddr + 7] & 0xff);
-            ABI[inst1 >>> 24].run();
-            
+        boolean transform = kerneln64.scripting.LuaPluginTransforms.hasAudioCommands();
+        try {
+            for (int x = 0; x < ListLen; x += 2) {
+                int pAddr = List + (x << 2);
+                inst1 = (ram[pAddr] << 24) | ((ram[pAddr + 1] & 0xff) << 16) | ((ram[pAddr + 2] & 0xff) << 8) | (ram[pAddr + 3] & 0xff);
+                inst2 = (ram[pAddr + 4] << 24) | ((ram[pAddr + 5] & 0xff) << 16) | ((ram[pAddr + 6] & 0xff) << 8) | (ram[pAddr + 7] & 0xff);
+                if (transform) {
+                    long words = kerneln64.scripting.LuaPluginTransforms.audioCommand(abi, pAddr, inst1, inst2);
+                    inst1 = (int) (words >>> 32);
+                    inst2 = (int) words;
+                }
+                ABI[inst1 >>> 24].run();
+            }
+        } finally {
+            if (transform) kerneln64.scripting.LuaPluginTransforms.finishAudioCommands();
         }
     }
 

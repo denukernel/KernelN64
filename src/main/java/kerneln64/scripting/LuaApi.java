@@ -28,8 +28,8 @@ final class LuaApi {
         bind(emu,"romname",a->LuaValue.valueOf(Main.currentRomFile.getName()));
         bind(emu,"romhash",a->LuaValue.valueOf(Main.currentRomHash));
         bind(emu,"ram_size",a->LuaValue.valueOf(s.memory.RDRAM.capacity()));
-        bind(emu,"pause",a->{s.cpu.pauseState.manual(true);kerneln64.ui.EmulationControl.refreshTitle();return LuaValue.NONE;});
-        bind(emu,"resume",a->{s.cpu.debugger.resume();kerneln64.ui.EmulationControl.refreshTitle();return LuaValue.NONE;});
+        bind(emu,"pause",a->{s.requireOutsideTransform();s.cpu.pauseState.manual(true);kerneln64.ui.EmulationControl.refreshTitle();return LuaValue.NONE;});
+        bind(emu,"resume",a->{s.requireOutsideTransform();s.cpu.debugger.resume();kerneln64.ui.EmulationControl.refreshTitle();return LuaValue.NONE;});
         bind(emu,"stop",a->{s.stopRequested=true;return LuaValue.NONE;});
         bind(emu,"getregister",a->{String name=a.checkjstring(1).toLowerCase(Locale.ROOT);int value;
             if(name.equals("pc"))value=s.cpu.pc;else if(name.equals("hi"))value=(int)s.cpu.HI;else if(name.equals("lo"))value=(int)s.cpu.LO;
@@ -38,6 +38,7 @@ final class LuaApi {
         bind(event,"onframe",a->{s.onFrame=callback(a.arg1());return LuaValue.NONE;});
         bind(event,"onloadstate",a->{s.onLoad=callback(a.arg1());return LuaValue.NONE;});
         bind(event,"onstop",a->{s.onStop=callback(a.arg1());return LuaValue.NONE;});
+        installPluginHooks(s);
         s.corruptorHooks.installLua(s.globals, event, LuaApi::integer);
         for(int bytes:new int[]{1,2,4}){
             bind(memory,"read_u"+(bytes*8),a->{int p=address(s,a.arg1(),bytes);coherentRead(p,bytes);long value=bytes==1?s.memory.RDRAM.get(p)&255:bytes==2?s.memory.RDRAM.getShort(p)&65535:Integer.toUnsignedLong(s.memory.RDRAM.getInt(p));return LuaValue.valueOf((double)value);});
@@ -55,7 +56,7 @@ final class LuaApi {
         bind(memory,"read_bytes",a->{int count=a.checkint(2);if(count<1||count>4096)throw new LuaError("read_bytes count must be 1-4096");int p=address(s,a.arg1(),count);coherentRead(p,count);LuaTable values=new LuaTable();for(int i=0;i<count;i++)values.set(i+1,LuaValue.valueOf(s.memory.RDRAM.get(p+i)&255));return values;});
         bind(joypad,"set",a->{int port=port(a.arg(2));LuaTable values=a.checktable(1);int mask=0,value=0;for(int i=0;i<BUTTONS.length;i++){LuaValue entry=values.get(BUTTONS[i]);if(!entry.isnil()){mask|=MASKS[i];if(entry.checkboolean())value|=MASKS[i];}}s.inputs[port]=new LuaScripts.Input(mask,value,axis(values.get("x")),axis(values.get("y")));return LuaValue.NONE;});
         bind(joypad,"clear",a->{s.inputs[port(a.arg1())]=null;return LuaValue.NONE;});
-        bind(joypad,"get",a->{int port=port(a.arg1());Buttons keys=new Buttons();if(Main.pif.controllerPlugin instanceof basiccontroller.BasicKeyboardPlugin keyboard)keyboard.peekKeys(port,keys);else if(Main.pif.controllerPlugin!=null)Main.pif.controllerPlugin.getKeys(port,keys);LuaScripts.applyInput(port,keys);LuaTable values=new LuaTable();for(int i=0;i<BUTTONS.length;i++)values.set(BUTTONS[i],LuaValue.valueOf((keys.value&MASKS[i])!=0));values.set("x",LuaValue.valueOf(keys.getXAxis()));values.set("y",LuaValue.valueOf(keys.getYAxis()));return values;});
+        bind(joypad,"get",a->{s.requireOutsideTransform();int port=port(a.arg1());Buttons keys=new Buttons();if(Main.pif.controllerPlugin instanceof basiccontroller.BasicKeyboardPlugin keyboard)keyboard.peekKeys(port,keys);else if(Main.pif.controllerPlugin!=null)Main.pif.controllerPlugin.getKeys(port,keys);LuaScripts.applyInput(port,keys);LuaTable values=new LuaTable();for(int i=0;i<BUTTONS.length;i++)values.set(BUTTONS[i],LuaValue.valueOf((keys.value&MASKS[i])!=0));values.set("x",LuaValue.valueOf(keys.getXAxis()));values.set("y",LuaValue.valueOf(keys.getYAxis()));return values;});
         bind(states,"save",a->{int slot=slot(a.arg1());s.budget.hostIo(()->{try{SaveStates.save(StateSlots.current().path(slot));}catch(IOException error){throw new UncheckedIOException(error);}});return LuaValue.NONE;});
         bind(states,"load",a->{int slot=slot(a.arg1());s.budget.hostIo(()->{try{SaveStates.load(StateSlots.current().path(slot));}catch(IOException error){throw new UncheckedIOException(error);}});return LuaValue.NONE;});
         installWatches(s, memory);
@@ -65,6 +66,118 @@ final class LuaApi {
         bind(states, "restore", a -> { s.checkpoints.restore(s, checkpoint(a.arg1())); return LuaValue.NONE; });
         bind(states, "release", a -> LuaValue.valueOf(s.checkpoints.release(checkpoint(a.arg1()))));
     }
+    private static void installPluginHooks(LuaScripts.Session session) {
+        LuaTable video = new LuaTable();
+        LuaTable audio = new LuaTable();
+        session.globals.set("video", video);
+        session.globals.set("audio", audio);
+        bind(video, "on_task", args -> {
+            session.onVideoTask = callback(args.arg1());
+            return LuaValue.NONE;
+        });
+        bind(audio, "on_task", args -> {
+            session.onAudioTask = callback(args.arg1());
+            return LuaValue.NONE;
+        });
+        bind(video, "set_vertex_lighting", args -> {
+            LuaValue enabled = args.arg1();
+            session.vertexLighting = enabled.isnil() ? null : enabled.checkboolean();
+            return LuaValue.NONE;
+        });
+        bind(video, "set_color", args -> {
+            int opcode = videoOpcode(args.checkjstring(1), false);
+            if (args.isnoneornil(2)) {
+                session.videoColors.remove(opcode);
+            } else {
+                long rgb = integer(args.arg(2));
+                if (rgb < 0 || rgb > 0xffffff) throw new LuaError("expected an RGB integer from 0x000000 to 0xffffff");
+                session.videoColors.put(opcode, (int) rgb);
+            }
+            return LuaValue.NONE;
+        });
+        bind(video, "on_command", args -> {
+            session.requireOutsideTransform();
+            registerCommand(session.videoCommands, videoOpcode(args.checkjstring(1), true), callback(args.arg(2)));
+            return LuaValue.NONE;
+        });
+        bind(video, "set_display_list_mode", args -> {
+            int address = address(session, args.arg1(), 8);
+            if ((address & 7) != 0) throw new LuaError("display list address must be aligned to eight bytes");
+            LuaPluginTransforms.DisplayListMode mode = displayListMode(args.arg(2));
+            if (mode == null) session.displayListModes.remove(address);
+            else session.displayListModes.put(address, mode);
+            return LuaValue.NONE;
+        });
+        bind(video, "on_display_list", args -> {
+            session.requireOutsideTransform();
+            session.onDisplayList = callback(args.arg1());
+            return LuaValue.NONE;
+        });
+        bind(video, "on_vertices", args -> {
+            session.requireOutsideTransform();
+            session.onVertices = callback(args.arg1());
+            return LuaValue.NONE;
+        });
+        bind(video, "on_texture", args -> {
+            session.requireOutsideTransform();
+            LuaValue next = callback(args.arg1());
+            if (next != session.onTexture) {
+                session.onTexture = next;
+                LuaPluginHooks.invalidateTextures();
+            }
+            return LuaValue.NONE;
+        });
+        bind(video, "invalidate_textures", args -> {
+            session.requireOutsideTransform();
+            if (!session.onTexture.isnil()) LuaPluginHooks.invalidateTextures();
+            return LuaValue.NONE;
+        });
+        bind(audio, "on_command", args -> {
+            session.requireOutsideTransform();
+            int opcode = switch (args.checkjstring(1)) {
+                case "mix" -> 0x0c;
+                case "resample" -> 0x05;
+                default -> throw new LuaError("expected mix or resample");
+            };
+            registerCommand(session.audioCommands, opcode, callback(args.arg(2)));
+            return LuaValue.NONE;
+        });
+        bind(audio, "on_samples", args -> {
+            session.requireOutsideTransform();
+            session.onSamples = callback(args.arg1());
+            return LuaValue.NONE;
+        });
+    }
+
+    private static int videoOpcode(String kind, boolean allowTile) {
+        return switch (kind) {
+            case "fog" -> 0xf8;
+            case "blend" -> 0xf9;
+            case "primitive" -> 0xfa;
+            case "environment" -> 0xfb;
+            case "tile" -> {
+                if (!allowTile) throw new LuaError("tile is available through video.on_command");
+                yield 0xf5;
+            }
+            default -> throw new LuaError("expected fog, blend, primitive or environment" + (allowTile ? ", or tile" : ""));
+        };
+    }
+
+    static LuaPluginTransforms.DisplayListMode displayListMode(LuaValue value) {
+        if (value.isnil()) return null;
+        return switch (value.checkjstring()) {
+            case "hide" -> LuaPluginTransforms.DisplayListMode.HIDE;
+            case "exclude" -> LuaPluginTransforms.DisplayListMode.EXCLUDE;
+            case "normal" -> LuaPluginTransforms.DisplayListMode.NORMAL;
+            default -> throw new LuaError("display list mode must be hide, exclude, normal or nil");
+        };
+    }
+
+    private static void registerCommand(Map<Integer, LuaValue> commands, int opcode, LuaValue callback) {
+        if (callback.isnil()) commands.remove(opcode);
+        else commands.put(opcode, callback);
+    }
+
     private static void installWatches(LuaScripts.Session s, LuaTable memory) {
         bind(memory, "watch", a -> {
             String kind = a.checkjstring(3);
@@ -131,6 +244,7 @@ final class LuaApi {
     private static LuaValue callback(LuaValue value){if(!value.isnil())value.checkfunction();return value;}
     static long integer(LuaValue value){double n=value.checkdouble();if(!Double.isFinite(n)||n!=Math.rint(n)||n<Long.MIN_VALUE||n>Long.MAX_VALUE)throw new LuaError("expected a finite integer");return (long)n;}
     static int address(LuaScripts.Session s,LuaValue value,int length){
+        s.requireOutsideTransform();
         long number=integer(value);if(number<Integer.MIN_VALUE||number>0xffffffffL)throw new LuaError("address must fit 32 bits");
         int raw=(int)number;int p=(raw&0xE0000000)==0x80000000||(raw&0xE0000000)==0xA0000000?raw&0x1fffffff:raw;
         if(!s.memory.isRam(p,length))throw new LuaError("address is outside RDRAM; device and TLB-mapped accesses are unavailable");

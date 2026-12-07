@@ -288,6 +288,7 @@ final class TextureUploads {
 
 			// normal matching
 			if ((tex.crc == crc) && tex.corruptionVariant == variant
+					&& tex.luaTextureVersion == state.luaTextureVersion
 					&& tex.shiftScaleS == shiftS && tex.shiftScaleT == shiftT
 					&& (tex.width == width) && (tex.height == height) && (tex.clampWidth == clampWidth)
 					&& (tex.clampHeight == clampHeight) && (tex.maskS == state.textureTile[t].masks)
@@ -317,6 +318,7 @@ final class TextureUploads {
 		state.current[t].address = state.textureImage.address;
 		state.current[t].crc = crc;
 		state.current[t].corruptionVariant = variant;
+		state.current[t].luaTextureVersion = state.luaTextureVersion;
 		state.current[t].format = state.textureTile[t].format;
 		state.current[t].size = state.textureTile[t].size;
 		state.current[t].width = width;
@@ -380,6 +382,7 @@ final class TextureUploads {
 				state.bgImage.size, state.bgImage.width, state.bgImage.height, false);
 		for (CachedTexture tex : kernel64gl.engine.config.RendererSettings.cacheTextures ? state.stack.candidates(crc) : java.util.List.<CachedTexture>of()) {
 			if ((tex.crc == crc) && tex.corruptionVariant == variant
+					&& tex.luaTextureVersion == state.luaTextureVersion
 					&& (tex.width == state.bgImage.width) && (tex.height == state.bgImage.height)
 					&& (tex.format == state.bgImage.format) && (tex.size == state.bgImage.size)) {
 				state.activateTexture(0, tex, linear);
@@ -404,6 +407,7 @@ final class TextureUploads {
 		state.current[0].address = state.bgImage.address;
 		state.current[0].crc = crc;
 		state.current[0].corruptionVariant = variant;
+		state.current[0].luaTextureVersion = state.luaTextureVersion;
 		state.current[0].format = state.bgImage.format;
 		state.current[0].size = state.bgImage.size;
 		state.current[0].width = state.bgImage.width;

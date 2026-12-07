@@ -100,7 +100,9 @@ public class BasicAudioPlugin implements AudioPlugin {
         snd1ReadPos = regAI[AI_DRAM_ADDR_REG] & 0x00FFFFF8;
         
 
-        threadExecutor.execute(new WriteLineData(rdram, snd1ReadPos, snd1Len));
+        WriteLineData output = new WriteLineData(rdram, snd1ReadPos, snd1Len);
+        kerneln64.scripting.LuaPluginTransforms.samples(output.buffer, frequency);
+        threadExecutor.execute(output);
         
         snd1Len = 0;
         

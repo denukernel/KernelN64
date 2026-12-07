@@ -169,6 +169,13 @@ public class TextureCache {
 
 	// used by OpenGlGdp.updateStates
 	public int changed;
+	long luaTextureVersion;
+
+	public void setLuaTextureVersion(long version) {
+		if (luaTextureVersion == version) return;
+		luaTextureVersion = version;
+		changed |= CHANGED_TMEM;
+	}
 	// called by OpenGlGdp.drawTexturedRectangle
 	public gDPTile[] textureTile = new gDPTile[2];
 	public CachedTexture[] current = new CachedTexture[2];
