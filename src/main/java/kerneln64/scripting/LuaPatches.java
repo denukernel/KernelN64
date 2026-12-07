@@ -64,7 +64,12 @@ final class LuaPatches {
         if(patches.size()+length-existing>MAX_BYTES)throw new LuaError("temporary writes exceed 64 KiB");
     }
     static int original(LuaScripts.Session session,int address,int width){
-        for(var region:regions.entrySet())if(region.getKey()<address+width&&region.getValue()>address)reconcile(session,region.getKey(),region.getValue());
+        var region = regions.floorEntry(address);
+        if (region == null || region.getValue() <= address) region = regions.ceilingEntry(address);
+        while (region != null && region.getKey() < address + width) {
+            reconcile(session, region.getKey(), region.getValue());
+            region = regions.higherEntry(region.getKey());
+        }
         int current=LuaApi.read(session,address,width),result=0;
         for(int i=0;i<width;i++){
             int now=(current>>>((width-i-1)*8))&255;

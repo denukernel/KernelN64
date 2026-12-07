@@ -48,6 +48,7 @@ final class LuaApi {
             bind(memory,"patch_u"+(bytes*8),a->{int p=address(s,a.arg1(),bytes);long value=integer(a.arg(2));long max=(1L<<(bytes*8))-1,min=-(1L<<(bytes*8-1));if(value<min||value>max)throw new LuaError("value does not fit access width");LuaPatches.write(s,p,bytes,(int)value);return LuaValue.NONE;});
         }
         bind(memory,"patch_float",a->{int p=address(s,a.arg1(),4);LuaPatches.write(s,p,4,Float.floatToRawIntBits((float)a.checkdouble(2)));return LuaValue.NONE;});
+        bind(memory,"read_original_u16",a->{int p=address(s,a.arg1(),2);return LuaValue.valueOf(LuaPatches.original(s,p,2));});
         bind(memory,"read_original_float",a->{int p=address(s,a.arg1(),4);return LuaValue.valueOf(Float.intBitsToFloat(LuaPatches.original(s,p,4)));});
         bind(memory,"read_float",a->{int p=address(s,a.arg1(),4);coherentRead(p,4);return LuaValue.valueOf(Float.intBitsToFloat(s.memory.RDRAM.getInt(p)));});
         bind(memory,"write_float",a->{int p=address(s,a.arg1(),4);LuaPatches.write(s,p,4,Float.floatToRawIntBits((float)a.checkdouble(2)));return LuaValue.NONE;});

@@ -9,6 +9,7 @@ public final class GraphicsState {
     public static Object gdp(){return kernel()?kernel64gl.engine.core.Rsp.gdp:gln64j.core.Rsp.gdp;}
     public static Object cache(){return kernel()?kernel64gl.engine.opengl.OpenGlGdp.cache:gln64j.opengl.OpenGlGdp.cache;}
     public static void restored() {
+        kerneln64.corruptor.Corruptor.stateRestored();
         kerneln64.export.SceneExport.cancel("Savestate restored");
         gln64j.rsp.SceneCapture.invalidate(gln64j.core.Rsp.gsp);
         kernel64gl.engine.rsp.SceneCapture.invalidate(kernel64gl.engine.core.Rsp.gsp);

@@ -311,6 +311,9 @@ public class MenuBar extends JMenuBar {
         JMenuItem corruptor = new JMenuItem("KernelN64 Corruptor...");
         corruptor.addActionListener(e -> CorruptorDialog.showTool());
         tools.add(corruptor);
+        JMenuItem timeCorruptor = new JMenuItem("Kernel Time Corruptor...");
+        timeCorruptor.addActionListener(e -> TimeCorruptorDialog.showTool());
+        tools.add(timeCorruptor);
         JMenuItem cheats = new JMenuItem("GameShark Codes...");
         cheatCodes=cheats;
         cheats.addActionListener(e -> editCheats());

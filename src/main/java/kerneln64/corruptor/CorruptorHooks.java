@@ -12,6 +12,7 @@ import kerneln64.corruptor.Corruptor.Effect;
 import kerneln64.corruptor.Corruptor.Mode;
 import kerneln64.cpu.Cpu;
 import kerneln64.scripting.LuaScripts;
+import kerneln64.scripting.Sm64SoundCatalog;
 import org.luaj.vm2.LuaError;
 import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
@@ -38,14 +39,40 @@ public final class CorruptorHooks {
 
     private final EnumMap<Sm64Hook, LuaValue> callbacks = new EnumMap<>(Sm64Hook.class);
     private final Map<Integer, InstructionHook> instructions = new HashMap<>();
+    private final TimeCorruptionVmdScan.SceneSample vmdSample = new TimeCorruptionVmdScan.SceneSample();
+    private final Sm64AudioDriverPatch driverPatch = new Sm64AudioDriverPatch();
 
     public static void onInstruction(Cpu cpu, int pc, int instruction, ByteBuffer ram) {
+        TimeCorruptionVmdScan.recordExecution(cpu, pc, instruction);
         if (LuaScripts.running() || !Corruptor.activeEffects().isEmpty()) {
             dispatchInstruction(cpu, pc, instruction, ram);
         }
     }
 
     private static void dispatchInstruction(Cpu cpu, int pc, int instruction, ByteBuffer ram) {
+        Sm64AudioDriverPatch.beforeInstruction(cpu, pc, instruction, ram);
+        if (pc == Sm64SequencerEvents.NOTE_EVENT_PC || pc == Sm64SequencerEvents.SEQUENCE_LOAD_PC) {
+            Effect sequencer = Corruptor.activeEffects().get(Mode.SM64_SOUND_SEQUENCER);
+            if (sequencer != null) Sm64SequencerEvents.apply(cpu, pc, instruction, ram, sequencer);
+        }
+        if (Sm64SceneEffects.handles(pc)) {
+            Map<Mode, Effect> active = Corruptor.activeEffects();
+            Effect scene = active.getOrDefault(Mode.SM64_ASM_PROFILE, active.get(Mode.SM64_SCENE_VARIATION));
+            if (scene != null && ram.limit() >= 0x394000 && hasStockUsLayout(ram)) {
+                Sm64SceneEffects.apply(cpu, pc, instruction, ram, scene);
+            }
+        }
+        if (pc == Sm64AsmEffects.ANIMATION_FRAME_STORE || pc == Sm64AsmEffects.OBJECT_MATRIX_CONVERT
+                || pc == Sm64AsmEffects.GRAPH_NODE_ENTRY || pc == Sm64AsmEffects.COLLISION_RADIUS_LOAD) {
+            Map<Mode, Effect> active = Corruptor.activeEffects();
+            Effect variation = active.getOrDefault(Mode.SM64_ASM_PROFILE, active.get(Mode.SM64_ASM_VARIATION));
+            if (variation != null && ram.limit() >= 0x394000 && hasStockUsLayout(ram)) {
+                Sm64AsmEffects.apply(cpu, pc, instruction, ram, variation);
+            }
+        }
+        if (pc == 0x8019350c && instruction == 0x8ca50000) {
+            deformGoddardVertex(cpu, ram);
+        }
         if (pc == SM64_PLAY_SOUND_PC && instruction == SM64_PLAY_SOUND_ENTRY) {
             cpu.GPR[4] = marioSound((int) cpu.GPR[4], (int) cpu.GPR[5], ram);
         }
@@ -66,6 +93,39 @@ public final class CorruptorHooks {
         }
     }
 
+    private static void deformGoddardVertex(Cpu cpu, ByteBuffer ram) {
+        Effect effect = Corruptor.activeEffects().get(Mode.GODDARD_MESH);
+        int address = (int) cpu.GPR[6];
+        int vertex = address & 0x1fffffff;
+        // convert_gd_verts_to_Vtx just wrote the three coordinates in the title overlay.
+        if (effect == null || !Main.cheatProfile.usLayout() || (address >>> 29) != 4 || (vertex & 1) != 0
+                || vertex < 0x1000 || vertex > ram.limit() - 16 || ram.limit() < 0x193510
+                || ram.getInt(0x193500) != 0xa4c70000 || ram.getInt(0x193504) != 0xa4c80002
+                || ram.getInt(0x193508) != 0xa4c90004 || ram.getInt(0x18e660) != 0x27bdff38
+                || ram.getInt(0x18e664) != 0xafbf0034 || ram.getInt(0x18e700) != 0x44819800) return;
+
+        int x = ram.getShort(vertex);
+        int y = ram.getShort(vertex + 2);
+        int z = ram.getShort(vertex + 4);
+        double amount = effect.strength() / 100.0;
+        double width = 1 + goddardVariation(effect, 1) * amount * 0.85;
+        double height = 1 + goddardVariation(effect, 2) * amount * 0.70;
+        double depth = 1 + goddardVariation(effect, 3) * amount * 0.85;
+        double twist = y / 135.0 + goddardVariation(effect, 4) * Math.PI;
+        double bend = x / 110.0 + goddardVariation(effect, 5) * Math.PI;
+        ram.putShort(vertex, meshCoordinate(x * width + Math.sin(twist) * amount * 125));
+        ram.putShort(vertex + 2, meshCoordinate(y * height + Math.sin(bend) * amount * 95));
+        ram.putShort(vertex + 4, meshCoordinate(z * depth + Math.cos(twist + bend) * amount * 140));
+    }
+
+    private static double goddardVariation(Effect effect, int axis) {
+        return (effect.roll(axis) >>> 8) / 8388607.5 - 1;
+    }
+
+    private static short meshCoordinate(double value) {
+        return (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(value)));
+    }
+
     private static boolean hasStockUsLayout(ByteBuffer ram) {
         // Retail extensions can move assets and change the hash without changing these code addresses.
         return Main.cheatProfile.usLayout() && ram.limit() >= 0x31eb08
@@ -79,12 +139,24 @@ public final class CorruptorHooks {
 
     private static int marioSound(int sound, int position, ByteBuffer ram) {
         Map<Mode, Effect> effects = Corruptor.activeEffects();
+        Effect sequencer = effects.get(Mode.SM64_SOUND_SEQUENCER);
+        Effect shuffle = effects.get(Mode.SM64_SOUND_SHUFFLE);
         Effect boing = effects.get(Mode.MARIO_BOING);
         Effect cannon = effects.get(Mode.MARIO_CANNON);
-        if ((boing == null && cannon == null) || !hasStockUsLayout(ram)) return sound;
+        if ((sequencer == null && shuffle == null && boing == null && cannon == null) || !hasStockUsLayout(ram)) return sound;
+        if (sequencer != null) {
+            int replacement = Sm64SequencerEvents.sound(sound, ram, sequencer);
+            if (replacement != sound) return replacement;
+        }
+        if (shuffle != null) {
+            int key = sound & 0xf0ff0000;
+            return shuffle.includes(shuffle.roll(key))
+                    ? Sm64SoundCatalog.replaceOneShot(sound, shuffle.roll(key ^ 0x5272ac91)) : sound;
+        }
         int replacement = boing != null && boing.includes(boing.roll(sound)) ? GENERAL_BOING3
                 : cannon != null && cannon.includes(cannon.roll(sound)) ? CANNON_OPEN : sound;
         if (replacement == sound) return sound;
+        replacement = (replacement & ~0xf) | (sound & 0xf);
         int bank = sound >>> 28;
         if (bank == 2) return replacement; // SOUND_BANK_VOICE
         // Discrete action and moving sounds must originate from Mario's render object.
@@ -190,6 +262,43 @@ public final class CorruptorHooks {
                 return NONE;
             }
         });
+        api.set("asm_profile", new VarArgFunction() {
+            @Override public Varargs invoke(Varargs args) {
+                long seed = integer.applyAsLong(args.arg(1));
+                long strength = integer.applyAsLong(args.arg(2));
+                long mask = integer.applyAsLong(args.arg(3));
+                if (seed < Integer.MIN_VALUE || seed > Integer.MAX_VALUE) throw new LuaError("seed must fit a signed 32-bit integer");
+                if (strength < 0 || strength > 100) throw new LuaError("strength must be 0–100");
+                if (mask < 1 || mask > 1023) throw new LuaError("invalid asm family selection");
+                Corruptor.setAsmProfile(CorruptorHooks.this, (int) seed, (int) strength, (int) mask);
+                return NONE;
+            }
+        });
+        api.set("sound_sequencer", new VarArgFunction() {
+            @Override public Varargs invoke(Varargs args) {
+                TimeCorruption.SoundMode mode = soundMode(args.checkjstring(1));
+                long seed = integer.applyAsLong(args.arg(2));
+                long intensity = integer.applyAsLong(args.arg(3));
+                if (seed < Integer.MIN_VALUE || seed > Integer.MAX_VALUE)
+                    throw new LuaError("seed must fit a signed 32-bit integer");
+                if (intensity < 0 || intensity > 100) throw new LuaError("intensity must be 0–100");
+                Corruptor.setSoundSequencer(CorruptorHooks.this, (int) seed, (int) intensity, mode);
+                return NONE;
+            }
+        });
+        api.set("audio_driver_patch", new VarArgFunction() {
+            @Override public Varargs invoke(Varargs args) {
+                TimeCorruption.SoundMode mode = soundMode(args.checkjstring(1));
+                long seed = integer.applyAsLong(args.arg(2));
+                long intensity = integer.applyAsLong(args.arg(3));
+                if (seed < Integer.MIN_VALUE || seed > Integer.MAX_VALUE)
+                    throw new LuaError("seed must fit a signed 32-bit integer");
+                if (intensity < 1 || intensity > 100) throw new LuaError("intensity must be 1–100");
+                var patch = Sm64AudioDriverPatch.install(driverPatch, mode, (int) seed, (int) intensity);
+                return LuaValue.varargsOf(LuaValue.valueOf(patch.address()), LuaValue.valueOf(patch.value()));
+            }
+        });
+        TimeCorruptionVmdScan.installLua(api, integer, vmdSample);
         api.set("clear", new ZeroArgFunction() {
             @Override public LuaValue call() {
                 Corruptor.clearScript(CorruptorHooks.this);
@@ -227,7 +336,17 @@ public final class CorruptorHooks {
         return (float) value;
     }
 
+    private static TimeCorruption.SoundMode soundMode(String name) {
+        try {
+            return TimeCorruption.SoundMode.valueOf(name.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException error) {
+            throw new LuaError("invalid sound sequencer mode");
+        }
+    }
+
     public void close() {
+        driverPatch.close();
+        vmdSample.clear();
         callbacks.clear();
         for (int pc : instructions.keySet()) trackInstruction(pc, -1);
         instructions.clear();

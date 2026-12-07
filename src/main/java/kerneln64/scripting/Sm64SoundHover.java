@@ -1,14 +1,9 @@
 package kerneln64.scripting;
 
 import java.awt.Point;
-import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Properties;
-import java.util.TreeSet;
 import java.util.regex.Pattern;
 import javax.swing.JTextArea;
 import javax.swing.text.BadLocationException;
@@ -18,7 +13,6 @@ import kerneln64.cheats.Sm64Compatibility;
 /** Decodes packed sound arguments for the SM64 Lua editor. */
 final class Sm64SoundHover {
     private static final int FIRST_VIRTUAL_SEGMENT = 0x80000000;
-    private static final int BANK_AND_ID = 0xF0FF0000;
     private static final Pattern TOKEN = Pattern.compile("(?<![\\w.])(?:0[xX]|\\$)[0-9a-fA-F]{1,8}(?![\\w.])");
     private static final Pattern SOUND_CONTEXT = Pattern.compile(
         "(?is).*\\b(?:sound(?:_?(?:id|bits))?|sfx(?:_?id)?|sound_[a-z0-9_]+)\\s*=\\s*$"
@@ -26,8 +20,6 @@ final class Sm64SoundHover {
     private static final Pattern SOUND_COMMENT = Pattern.compile("^\\s*[,;]?\\s*--\\s*SOUND_[A-Z0-9_]+\\b");
     private static final String[] BANKS = {"action", "moving", "voice", "general", "environment", "object",
         "air", "menu", "general 2", "object 2"};
-    private record Names(Map<Integer, String> exact, Map<Integer, String> byId) {}
-    private static final Names NAMES = load();
 
     private Sm64SoundHover() {}
 
@@ -58,8 +50,7 @@ final class Sm64SoundHover {
         if (bank >= BANKS.length || (packed & 0xF) > 2 || (packed & 0x40) != 0) return null;
         boolean looksLikeAddress = Integer.compareUnsigned(packed, FIRST_VIRTUAL_SEGMENT) >= 0 || packed >= 0 && packed < 0x800000;
         if (looksLikeAddress && !soundContext) return null;
-        String name = NAMES.exact.get(packed & ~0xF);
-        if (name == null) name = NAMES.byId.get(packed & BANK_AND_ID);
+        String name = Sm64SoundCatalog.name(packed);
         if (name == null && (!soundContext || looksLikeAddress)) return null;
         if (name == null) name = "unknown sound";
         List<String> flags = new ArrayList<>();
@@ -75,26 +66,4 @@ final class Sm64SoundHover {
             packed, name, BANKS[bank], (packed >>> 16) & 0xFF, (packed >>> 8) & 0xFF, attributes);
     }
 
-    private static Names load() {
-        var exact = new HashMap<Integer, String>();
-        var families = new HashMap<Integer, TreeSet<String>>();
-        try (var source = Sm64SoundHover.class.getResourceAsStream("sm64-sounds.properties")) {
-            if (source != null) {
-                var properties = new Properties();
-                properties.load(source);
-                for (String key : properties.stringPropertyNames()) {
-                    int value = Integer.parseUnsignedInt(key, 16);
-                    String names = properties.getProperty(key);
-                    exact.put(value, names.replace("; ", " / "));
-                    var aliases = families.computeIfAbsent(value & BANK_AND_ID, unused -> new TreeSet<>());
-                    aliases.addAll(List.of(names.split("; ")));
-                }
-            }
-        } catch (IOException | IllegalArgumentException error) {
-            System.err.println("Could not load SM64 sound names: " + error.getMessage());
-        }
-        var byId = new HashMap<Integer, String>();
-        families.forEach((key, names) -> byId.put(key, String.join(" / ", names)));
-        return new Names(Map.copyOf(exact), Map.copyOf(byId));
-    }
 }

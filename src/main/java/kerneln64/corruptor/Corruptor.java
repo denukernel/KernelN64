@@ -5,13 +5,22 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.Objects;
 import javax.media.opengl.GL;
 
 /** Seeded effects on decoded graphics. Guest display lists and texture bytes are untouched. */
 public final class Corruptor {
-    public enum Mode { DISPLAY_LIST, TILE_SHIFT, TEXTURE, FONT, WORLD_SQUEEZE, MARIO_CANNON, MARIO_BOING }
+    public enum Mode {
+        DISPLAY_LIST, TILE_SHIFT, TEXTURE, FONT, WORLD_SQUEEZE, MARIO_CANNON, MARIO_BOING,
+        TEXTURE_SHUFFLE, GODDARD_MESH, SM64_SOUND_SHUFFLE, SM64_ASM_VARIATION, SM64_SCENE_VARIATION, SM64_ASM_PROFILE,
+        SM64_SOUND_SEQUENCER
+    }
 
-    record Effect(int seed, int strength, CorruptorHooks.Projection projection) {
+    record Effect(int seed, int strength, CorruptorHooks.Projection projection, int selection) {
+        Effect(int seed, int strength, CorruptorHooks.Projection projection) {
+            this(seed, strength, projection, -1);
+        }
+
         int roll(int key) {
             int value = key ^ seed;
             value = (value ^ (value >>> 16)) * 0x7feb352d;
@@ -21,6 +30,10 @@ public final class Corruptor {
 
         boolean includes(int roll) {
             return Integer.remainderUnsigned(roll, 100) < strength;
+        }
+
+        boolean selects(int flag) {
+            return (selection & flag) != 0;
         }
     }
 
@@ -39,6 +52,14 @@ public final class Corruptor {
 
     public static synchronized void setScript(Object owner, Mode mode, int seed, int strength) {
         setScript(owner, mode, checkedEffect(seed, strength));
+    }
+
+    static synchronized void setAsmProfile(Object owner, int seed, int strength, int selection) {
+        setScript(owner, Mode.SM64_ASM_PROFILE, new Effect(seed, strength, null, selection));
+    }
+
+    static synchronized void setSoundSequencer(Object owner, int seed, int strength, TimeCorruption.SoundMode mode) {
+        setScript(owner, Mode.SM64_SOUND_SEQUENCER, new Effect(seed, strength, null, mode.ordinal()));
     }
 
     static synchronized void setProjection(Object owner, int seed, CorruptorHooks.Projection projection) {
@@ -66,6 +87,7 @@ public final class Corruptor {
         manual.clear();
         scripts.clear();
         active = Map.of();
+        TextureReplacements.reset();
     }
 
     private static Effect checkedEffect(int seed, int strength) {
@@ -76,7 +98,14 @@ public final class Corruptor {
     private static void publish() {
         EnumMap<Mode, Effect> merged = new EnumMap<>(manual);
         scripts.values().forEach(merged::putAll);
+        if (!Objects.equals(active.get(Mode.TEXTURE_SHUFFLE), merged.get(Mode.TEXTURE_SHUFFLE))) {
+            TextureReplacements.reset();
+        }
         active = Map.copyOf(merged);
+    }
+
+    public static void stateRestored() {
+        TextureReplacements.reset();
     }
 
     static Map<Mode, Effect> activeEffects() {
@@ -101,12 +130,17 @@ public final class Corruptor {
         return (word & ~0x00003c0f) | ((1 + ((roll >>> 12) & 3)) << 10) | (1 + (roll & 3));
     }
 
-    /** A cache variant based on the source texels, independent of upload order. */
+    /** A cache variant that distinguishes the chosen whole image or pixel effect. */
     public static int textureVariant(int crc, int format, int size, int width, int height, boolean rectangle) {
         Map<Mode, Effect> effects = active;
         if (effects.isEmpty()) return 0;
         boolean glyph = (format == 3 && (size == 1 || size == 2) && width == 8 && (height == 8 || height == 16))
                 || (rectangle && format == 0 && size == 2 && width == height && (width == 8 || width == 16));
+        Effect shuffle = effects.get(Mode.TEXTURE_SHUFFLE);
+        if (!rectangle && !glyph && shuffle != null) {
+            int replacement = TextureReplacements.variant(shuffle, crc, format, size, width, height);
+            if (replacement != 0) return replacement;
+        }
         Mode mode = glyph ? Mode.FONT : Mode.TEXTURE;
         Effect effect = effects.get(mode);
         if (effect == null) return 0;
@@ -118,7 +152,9 @@ public final class Corruptor {
     public static void transformPixels(int variant, int type, int width, int height, ByteBuffer pixels) {
         if (variant == 0) return;
         int pixelBytes = type == GL.GL_UNSIGNED_BYTE ? 4 : 2;
-        if (variant < 0) {
+        if (variant >= TextureReplacements.FIRST_VARIANT) {
+            TextureReplacements.upload(variant, type, width, height, pixels);
+        } else if (variant < 0) {
             // Reflect or transpose whole glyphs, including the alpha channel.
             boolean transpose = variant == -4 && width == height;
             boolean flipX = !transpose && (-variant & 1) != 0;
@@ -155,4 +191,5 @@ public final class Corruptor {
             }
         }
     }
+
 }

@@ -72,6 +72,37 @@ public final class LuaScripts {
     public static Future<?> run(Script script){
         return runSelected(script, List.of());
     }
+    /** Restore the preview baseline and start its Lua script at the same CPU boundary. */
+    public static void startPreview(Cpu cpu, Script preview, Runnable restoreBaseline) {
+        verifyPreviewBoundary(cpu);
+        long epoch = stopEpoch.get();
+        if (active.size() >= MAX_SCRIPTS && active.stream().noneMatch(s -> s.id.equals(preview.id())))
+            throw new IllegalStateException("at most 32 scripts may run together");
+        restoreBaseline.run();
+        start(cpu, preview, epoch, List.of());
+        if (!previewRunning(cpu, preview.id())) {
+            ScriptSnapshot snapshot = script(preview.id());
+            String errors = snapshot == null ? "" : snapshot.errors();
+            throw new IllegalStateException(errors.isBlank() ? "the lua preview did not start" : errors);
+        }
+    }
+
+    public static void stopPreview(Cpu cpu, String id) {
+        verifyPreviewBoundary(cpu);
+        for (Session session : active) {
+            if (session.cpu == cpu && session.id.equals(id)) finish(session, "stopped");
+        }
+    }
+
+    public static boolean previewRunning(Cpu cpu, String id) {
+        return active.stream().anyMatch(s -> s.cpu == cpu && s.id.equals(id) && !s.stopRequested);
+    }
+
+    private static void verifyPreviewBoundary(Cpu cpu) {
+        if (cpu != Main.cpu || !cpu.running || Thread.currentThread() != cpu.emuThread)
+            throw new IllegalStateException("the active emulation session changed");
+    }
+
     public static BooleanSupplier prepareBoot(Cpu cpu, String romHash) {
         List<Script> scripts = LuaBootScripts.prepare(romHash);
         if (scripts.isEmpty()) return null;
