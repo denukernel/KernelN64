@@ -353,6 +353,8 @@ public class TextureCache {
 	}
 
 	// called by Gdp.gDPSetTextureImage
+	public int textureImageAddress() { return textureImage.address; }
+
 	public void setTextureImage(int format, int size, int width, int address) {
 		textureImage.format = format;
 		textureImage.size = size;

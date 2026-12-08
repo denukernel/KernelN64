@@ -84,6 +84,11 @@ final class LuaApi {
             session.vertexLighting = enabled.isnil() ? null : enabled.checkboolean();
             return LuaValue.NONE;
         });
+        bind(video, "set_hall_of_mirrors", args -> {
+            LuaValue enabled = args.arg1();
+            session.hallOfMirrors = enabled.isnil() ? null : enabled.checkboolean();
+            return LuaValue.valueOf(Main.video.gfxPlugin instanceof kernel64gl.Kernel64GLPlugin);
+        });
         bind(video, "set_color", args -> {
             int opcode = videoOpcode(args.checkjstring(1), false);
             if (args.isnoneornil(2)) {

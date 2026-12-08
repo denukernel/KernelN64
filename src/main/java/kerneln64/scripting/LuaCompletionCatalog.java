@@ -214,6 +214,7 @@ final class LuaCompletionCatalog {
         event.oninstruction(pc, word, callback_or_nil [, output_register])
         video.on_task(callback_or_nil)
         video.set_vertex_lighting(enabled_or_nil)
+        video.set_hall_of_mirrors(enabled_or_nil)
         video.set_color(kind, rgb_or_nil)
         video.on_command(kind, callback_or_nil)
         video.set_display_list_mode(address, mode_or_nil)

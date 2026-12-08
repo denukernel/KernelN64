@@ -43,6 +43,11 @@ settings and files stay untouched.
 disabling bilinear filtering forces nearest sampling; enabling it allows bilinear
 sampling when requested by the guest. vsync is bypassed during f4 or shift turbo.
 
+**hall of mirrors** in the gameplay tab controls areas a frame leaves undrawn,
+such as where a lua script hides the skybox. enabled keeps old pixels for the
+trailing effect. disabled clears the background to black once per frame.
+a skybox still drawn by the game appears normally. the default is enabled.
+
 ## rendering and performance changes
 
 - up to 512 compatible triangles fit in one submission, compared with the previous

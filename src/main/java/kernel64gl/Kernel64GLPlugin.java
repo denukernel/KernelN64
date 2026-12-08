@@ -58,6 +58,7 @@ public final class Kernel64GLPlugin extends HlePlugin {
         } else {
             super.updateScreen();
         }
+        if (drawn) OpenGlGdp.beginFrame();
     }
     public static int requestedSwapInterval(boolean vsync,boolean limited,float speed) {
         return vsync && limited && speed<=1?1:0;

@@ -29,17 +29,28 @@ public final class LuaConsoleDialog extends JDialog {
         final String id;
         String name,source;
         Path file;
+        String fileSource;
+        LuaScripts.Script observedRun;
         LuaModFolder folder;
         LuaBootScripts.Entry bootEntry;
         Document(String name,String source){this(UUID.randomUUID().toString(),name,source);}
         Document(String id,String name,String source){this.id=id;this.name=name;this.source=source;}
-        Document(LuaScripts.Script script){this(script.id(),script.name(),script.source());folder=script.folder();}
+        Document(LuaScripts.Script script){
+            this(script.id(),script.name(),script.source());
+            folder=script.folder();
+            file=script.sourceFile();
+            if (file != null) fileSource=source;
+            observedRun=script;
+        }
+        boolean usesFileSource() {
+            return file != null && folder == null && source.equals(fileSource);
+        }
         LuaScripts.Script script(){
             if (folder == null && bootEntry != null && bootEntry.modRoot() != null) {
                 try { folder = bootEntry.load().folder(); }
                 catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
             }
-            return new LuaScripts.Script(id,name,source,folder);
+            return new LuaScripts.Script(id,name,source,folder,usesFileSource() ? file : null);
         }
     }
     private final DefaultListModel<Document> documents=new DefaultListModel<>();
@@ -310,12 +321,41 @@ public final class LuaConsoleDialog extends JDialog {
         int index=list.getSelectedIndex();documents.remove(index);if(!documents.isEmpty())list.setSelectedIndex(Math.min(index,documents.size()-1));else select();
     }
     private List<LuaScripts.Script> scripts(){saveEdit();List<LuaScripts.Script> group=new ArrayList<>();for(int i=0;i<documents.size();i++)group.add(documents.get(i).script());return group;}
-    private void runAll(){
+    private void refreshFileBeforeRun(Document doc) {
+        if (!doc.usesFileSource()) return;
+        try {
+            updateFileSource(doc, LuaScripts.readScriptFile(doc.file));
+        } catch (java.io.IOException error) {
+            throw new java.io.UncheckedIOException(error);
+        }
+    }
+    private void updateFileSource(Document doc, String source) {
+        boolean updateEditor = doc.usesFileSource() && !doc.source.equals(source);
+        doc.fileSource = source;
+        if (!updateEditor) return;
+        doc.source = source;
+        if (doc == selected) {
+            completion.close();
+            int caret = editor.getCaretPosition();
+            loading = true;
+            try {
+                editor.setText(source);
+                editor.setCaretPosition(Math.min(caret, editor.getDocument().getLength()));
+            } finally {
+                loading = false;
+            }
+            if (findBar.isVisible()) findMatch(0);
+        }
+    }
+    private void runAll() {
+        saveEdit();
+        for (int i=0;i<documents.size();i++) refreshFileBeforeRun(documents.get(i));
         reportFailure(LuaScripts.runGroup(scripts()));
     }
     private void runSelected() {
         if (selected == null) return;
         saveEdit();
+        refreshFileBeforeRun(selected);
         List<String> order = Collections.list(documents.elements()).stream().map(doc -> doc.id).toList();
         reportFailure(LuaScripts.runSelected(selected.script(), order));
     }
@@ -332,7 +372,17 @@ public final class LuaConsoleDialog extends JDialog {
     }
 
     private void refresh(){
-        for(var script:LuaScripts.definitions())if(!contains(script.id()))documents.addElement(new Document(script));
+        for (var script : LuaScripts.definitions()) {
+            if (!contains(script.id())) documents.addElement(new Document(script));
+        }
+        for (int i = 0; i < documents.size(); i++) {
+            Document doc = documents.get(i);
+            LuaScripts.Script run = LuaScripts.latestDefinition(doc.id);
+            if (run == null || doc.observedRun == run) continue;
+            doc.observedRun = run;
+            if (run.sourceFile() != null && run.sourceFile().equals(doc.file))
+                updateFileSource(doc, run.source());
+        }
         String hash = Main.currentRomHash;
         List<LuaBootScripts.Entry> startup = LuaBootScripts.entries(hash);
         for (var item : startup) {
@@ -507,10 +557,6 @@ public final class LuaConsoleDialog extends JDialog {
             dialog.dispose();
         }
     }
-    private static String readScript(Path path)throws java.io.IOException{
-        if(Files.size(path)>1048576)throw new java.io.IOException("Script file is too large");String text=Files.readString(path);if(text.startsWith("\uFEFF"))text=text.substring(1);
-        if(text.length()>LuaScripts.MAX_SOURCE)throw new java.io.IOException("Script is too large");return text;
-    }
     private void movieFile(boolean save) {
         if (selected == null) return;
         JFileChooser picker = chooser(null, "KernelN64 replays (*.k64movie)", "k64movie");
@@ -529,7 +575,14 @@ public final class LuaConsoleDialog extends JDialog {
         JFileChooser chooser=chooser(selected==null?null:selected.file,"Lua scripts (*.lua)","lua");chooser.setMultiSelectionEnabled(true);
         if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;
         try{
-            List<Document> additions=new ArrayList<>();for(var file:chooser.getSelectedFiles()){Path path=file.toPath().toAbsolutePath();Document doc=new Document(path.getFileName().toString(),readScript(path));doc.file=path;additions.add(doc);}
+            List<Document> additions = new ArrayList<>();
+            for (var file : chooser.getSelectedFiles()) {
+                Path path = file.toPath().toAbsolutePath();
+                Document doc = new Document(path.getFileName().toString(), LuaScripts.readScriptFile(path));
+                doc.file = path;
+                doc.fileSource = doc.source;
+                additions.add(doc);
+            }
             if(documents.size()+additions.size()>LuaScripts.MAX_SCRIPTS)throw new IllegalArgumentException("Use at most 32 scripts");
             for(Document doc:additions)add(doc);
         }catch(Exception error){failure(error);}
@@ -560,7 +613,7 @@ public final class LuaConsoleDialog extends JDialog {
         if(selected==null)return;JFileChooser chooser=chooser(selected.file,"Lua scripts (*.lua)","lua");
         if(chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION)return;
         Path path=suffix(chooser.getSelectedFile().toPath().toAbsolutePath(),".lua");if(!replace(path))return;
-        try{saveEdit();Files.writeString(path,selected.source);selected.file=path;selected.name=path.getFileName().toString();refresh();}catch(Exception error){failure(error);}
+        try{saveEdit();Files.writeString(path,selected.source);selected.file=path;selected.fileSource=selected.source;selected.name=path.getFileName().toString();refresh();}catch(Exception error){failure(error);}
     }
     private void saveGroup(){
         JFileChooser chooser=chooser(groupFile,"Lua script groups (*.luagroup)","luagroup");if(chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION)return;

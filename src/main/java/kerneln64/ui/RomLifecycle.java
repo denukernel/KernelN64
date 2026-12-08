@@ -110,6 +110,7 @@ public final class RomLifecycle {
     public static void endEmulation() throws IOException {
         stopCpu();
         kerneln64.corruptor.Corruptor.reset();
+        kerneln64.corruptor.Sm64DataCorruption.reset();
         KeyboardRouting.release();
         CloseCpu();
         Rewind.clear();
@@ -133,7 +134,23 @@ public final class RomLifecycle {
     public static void restartRom(File romFile) throws IOException, TlbException {
         loadRom(romFile, true);
     }
+    /** Pristine decoded image, independent of transient corruptor changes. Caller holds Main.class. */
+    public static byte[] originalRomImage() throws IOException {
+        if (restartImage == null || currentRomFile == null || !currentRomFile.equals(restartFile)
+                || restartFile.length() != restartSize || restartFile.lastModified() != restartModified)
+            throw new IOException("The original ROM changed. Reopen it before corrupting.");
+        return restartImage.clone();
+    }
+    public static void restartCorruptedRom(kerneln64.cpu.Cpu expected, byte[] image) throws IOException, TlbException {
+        if (cpu != expected) throw new IOException("The active ROM changed.");
+        byte[] original = originalRomImage();
+        if (image.length != original.length) throw new IOException("Invalid transient ROM size.");
+        loadRom(currentRomFile, true, image);
+    }
     private static void loadRom(File romFile, boolean restart) throws IOException, TlbException {
+        loadRom(romFile, restart, null);
+    }
+    private static void loadRom(File romFile, boolean restart, byte[] transientImage) throws IOException, TlbException {
 		if (romFile == null || !romFile.exists()) {
             throw new IOException("ROM file not found: " + romFile);
 		}
@@ -143,6 +160,7 @@ public final class RomLifecycle {
         boolean restartingKernelGL = restart && video != null && video.gfxPlugin instanceof Kernel64GLPlugin;
 		stopCpu();
         kerneln64.corruptor.Corruptor.reset();
+        kerneln64.corruptor.Sm64DataCorruption.reset();
 		CloseCpu(); // Properly shut down plugins and save chips
         Rewind.clear(); Rewind.held = false; CrashDiagnostics.reset();
         LaunchTiming.phase(loadStarted, "previous ROM closed");
@@ -150,7 +168,7 @@ public final class RomLifecycle {
 		// 2. Load the actual ROM data
         boolean cached = restart && restartImage != null && romFile.equals(restartFile)
                 && romFile.length() == restartSize && romFile.lastModified() == restartModified;
-		Rom rom = cached ? new Rom(restartImage) : new Rom(romFile);
+		Rom rom = transientImage != null ? new Rom(transientImage) : cached ? new Rom(restartImage) : new Rom(romFile);
 		if (rom.data == null) {
             ApplicationStartup.awaitWindow();
 			javax.swing.JOptionPane.showMessageDialog(hMainWindow,
@@ -158,7 +176,7 @@ public final class RomLifecycle {
 					javax.swing.JOptionPane.ERROR_MESSAGE);
 			return;
 		}
-        if (!cached) {
+        if (!cached && transientImage == null) {
             restartImage = rom.data.array().clone();
             restartFile = romFile;
             restartSize = romFile.length();
@@ -217,8 +235,8 @@ public final class RomLifecycle {
         javax.swing.SwingUtilities.invokeLater(() -> {
             if (hMainWindow != null) hMainWindow.setTitle(EmulationStatus.windowTitle(romFile));
         });
-        currentRomHash = cached && restartHash != null ? restartHash : SaveStates.romHash(rom.data);
-        restartHash = currentRomHash;
+        currentRomHash = transientImage == null && cached && restartHash != null ? restartHash : SaveStates.romHash(rom.data);
+        if (transientImage == null) restartHash = currentRomHash;
         kerneln64.debugger.RomMapPreferences.restore(currentRomHash);
         cheats.setFirmware(GameSharkCartridge.isFirmware(rom.data));
         CheatDialog.closeForRomChange();

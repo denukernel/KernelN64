@@ -100,7 +100,7 @@ public class OpenGl {
 			try {
                 if(kerneln64.Main.video!=null && kerneln64.Main.video.gfxPlugin instanceof HlePlugin plugin)
                     plugin.configureContext(gLDrawable.getGL(),false);
-				// 1. CLEAR the buffers immediately to stop the "ghosting" effect
+                OpenGlGdp.prepareFrameBackground();
 
                 renderDisplayList();
 

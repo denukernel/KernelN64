@@ -521,7 +521,27 @@ public class Gsp {
 
 	// called by F3d, F3dex, F3dex2
 	public void gSPVertex(int address, int n, int v0) {
-		GspVertexProcessor.gSPVertex(this, address, n, v0);
+        boolean faceless = kerneln64.corruptor.Sm64DataCorruption.facelessTerrain(rdram, address, n);
+        boolean crystal = kerneln64.corruptor.Sm64DataCorruption.crystalRendering(rdram, address);
+        int savedMode = geometryMode;
+        try {
+            if (faceless) geometryMode |= 0x000e0000; // lighting and generated linear texture coordinates
+            if (crystal) geometryMode = (geometryMode | Gbi.G_LIGHTING | Gbi.G_TEXTURE_GEN) & ~Gbi.G_TEXTURE_GEN_LINEAR;
+            GspVertexProcessor.gSPVertex(this, address, n, v0);
+            if (kerneln64.corruptor.Sm64DataCorruption.facelessRendering(rdram)
+                    && address >= 0 && n > 0 && (long) address + n * 16L <= rdramSize
+                    && v0 >= 0 && (long) v0 + n <= vertices.length) {
+                int texture = OpenGlGdp.cache.textureImageAddress();
+                for (int i = v0; i < v0 + n; i++) {
+                    SPVertex vertex = vertices[i];
+                    if (faceless) {
+                        vertex.tex[0] += kerneln64.corruptor.Sm64DataCorruption.terrainOffset(rdram, true);
+                        vertex.tex[1] += kerneln64.corruptor.Sm64DataCorruption.terrainOffset(rdram, false);
+                    }
+                    kerneln64.corruptor.Sm64DataCorruption.shadeVertex(rdram, address, texture, vertex.tex, vertex.color);
+                }
+            }
+        } finally { geometryMode = savedMode; }
 	}
 
 	// called by F3d, F3dex, F3dex2

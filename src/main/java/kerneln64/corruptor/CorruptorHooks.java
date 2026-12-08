@@ -43,6 +43,7 @@ public final class CorruptorHooks {
     private final Sm64AudioDriverPatch driverPatch = new Sm64AudioDriverPatch();
 
     public static void onInstruction(Cpu cpu, int pc, int instruction, ByteBuffer ram) {
+        Sm64DataCorruption.onInstruction(cpu, pc, instruction);
         TimeCorruptionVmdScan.recordExecution(cpu, pc, instruction);
         if (LuaScripts.running() || !Corruptor.activeEffects().isEmpty()) {
             dispatchInstruction(cpu, pc, instruction, ram);

@@ -10,6 +10,10 @@ import org.luaj.vm2.*;
 import org.luaj.vm2.compiler.LuaC;
 import org.luaj.vm2.lib.*;
 import org.luaj.vm2.lib.jse.JseMathLib;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
@@ -25,9 +29,11 @@ public final class LuaScripts {
     private static final ArrayDeque<String> lines = new ArrayDeque<>();
     private static long restoreVersion;
     private static volatile boolean pending;
+    private static boolean fileWatcherStarted;
     private static int observedFrame;
-    public record Script(String id,String name,String source,LuaModFolder folder) {
+    public record Script(String id,String name,String source,LuaModFolder folder,Path sourceFile) {
         public Script(String id,String name,String source){this(id,name,source,null);}
+        public Script(String id,String name,String source,LuaModFolder folder){this(id,name,source,folder,null);}
         public Script {
             Objects.requireNonNull(id);Objects.requireNonNull(name);Objects.requireNonNull(source);
             if(id.isBlank()||id.length()>256||name.isBlank()||name.length()>256)throw new IllegalArgumentException("invalid script name or id");
@@ -47,6 +53,10 @@ public final class LuaScripts {
     static synchronized ConsoleSnapshot consoleSnapshot(String id) {
         ScriptSnapshot snapshot = script(id);
         return snapshot == null ? null : new ConsoleSnapshot(snapshot, history.get(id).definition);
+    }
+    static synchronized Script latestDefinition(String id) {
+        Session session = history.get(id);
+        return session == null ? null : session.definition;
     }
     public static synchronized List<Script> definitions(){return active.stream().map(s->s.definition).toList();}
     public static synchronized void clearLog(){lines.clear();for(Session s:history.values()){s.lines.clear();s.errors.clear();}}
@@ -178,6 +188,77 @@ public final class LuaScripts {
     }
 
     private static Cpu requireCpu(){Cpu cpu=Main.cpu;if(cpu==null||!cpu.running||Main.currentRomHash==null)throw new IllegalStateException("open a rom first");return cpu;}
+
+    static String readScriptFile(Path path) throws IOException {
+        byte[] data;
+        try (var input = Files.newInputStream(path)) {
+            data = input.readNBytes(4 * MAX_SOURCE + 1);
+        }
+        if (data.length > 4 * MAX_SOURCE) throw new IOException("Script file is too large");
+        String source = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString();
+        if (source.startsWith("\uFEFF")) source = source.substring(1);
+        if (source.length() > MAX_SOURCE) throw new IOException("Script is too large");
+        return source;
+    }
+
+    private static synchronized void startFileWatcher() {
+        if (fileWatcherStarted) return;
+        ScheduledExecutorService watcher = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "Lua file reload");
+            thread.setDaemon(true);
+            return thread;
+        });
+        watcher.scheduleWithFixedDelay(LuaScripts::pollScriptFiles, 500, 500, TimeUnit.MILLISECONDS);
+        fileWatcherStarted = true;
+    }
+
+    private static void pollScriptFiles() {
+        for (Session session : active) {
+            Path path = session.definition.sourceFile();
+            if (path == null || session.stopRequested || !session.cpu.running) continue;
+            String source;
+            try {
+                source = readScriptFile(path);
+                session.fileReadError = null;
+            } catch (NoSuchFileException removedDuringSave) {
+                session.observedFileSource = null;
+                continue;
+            } catch (IOException | SecurityException failure) {
+                session.observedFileSource = null;
+                String message = failure.toString();
+                if (!message.equals(session.fileReadError)) {
+                    session.fileReadError = message;
+                    error(session, "Automatic reload: " + message);
+                }
+                continue;
+            }
+
+            // Wait for two matching reads so a save in progress is less likely to be run.
+            if (!source.equals(session.observedFileSource)) {
+                session.observedFileSource = source;
+                continue;
+            }
+            if (source.equals(session.rejectedFileSource) || source.equals(session.definition.source())) continue;
+            if (session.fileReload != null && !session.fileReload.isDone()) continue;
+            LuaDiagnostics.Problem problem = LuaDiagnostics.compile(source);
+            if (problem != null) {
+                session.rejectedFileSource = source;
+                error(session, "Automatic reload skipped: " + LuaDiagnostics.syntaxText(problem));
+                continue;
+            }
+
+            Script replacement = new Script(session.id, session.name, source, null, path);
+            long epoch = stopEpoch.get();
+            Cpu cpu = session.cpu;
+            session.fileReload = cpu.submitCommand(() -> {
+                if (Main.cpu != cpu || !cpu.running || epoch != stopEpoch.get()
+                        || session.stopRequested || !active.contains(session)
+                        || !source.equals(session.observedFileSource)) return;
+                start(cpu, replacement, epoch, List.of());
+            });
+        }
+    }
+
     private static void start(Cpu cpu,Script script,long epoch,List<String> order){
         int previous = active.size();
         for (int index = 0; index < active.size(); index++) {
@@ -203,6 +284,7 @@ public final class LuaScripts {
         }
         String chunk = "@" + (script.folder() == null ? session.name : script.folder().entryName());
         session.execute(()->session.globals.load(script.source(),chunk).call());
+        if (script.sourceFile() != null && active.contains(session)) startFileWatcher();
         pending=true;
     }
     /** Visible immediately to instruction hooks, including a VM currently inside Lua. */
@@ -294,17 +376,19 @@ public final class LuaScripts {
 
     static LuaPluginHooks.VideoOverrides videoOverrides(Cpu cpu) {
         Boolean lighting = null;
+        Boolean hallOfMirrors = null;
         Map<Integer, Integer> colors = null;
         for (Session session : active) {
             if (!session.acceptsPluginTask(cpu)) continue;
             if (session.vertexLighting != null) lighting = session.vertexLighting;
+            if (session.hallOfMirrors != null) hallOfMirrors = session.hallOfMirrors;
             if (!session.videoColors.isEmpty()) {
                 if (colors == null) colors = new HashMap<>();
                 colors.putAll(session.videoColors);
             }
         }
-        if (lighting == null && colors == null) return LuaPluginHooks.VideoOverrides.NONE;
-        return new LuaPluginHooks.VideoOverrides(lighting, colors == null ? Map.of() : Map.copyOf(colors));
+        if (lighting == null && hallOfMirrors == null && colors == null) return LuaPluginHooks.VideoOverrides.NONE;
+        return new LuaPluginHooks.VideoOverrides(lighting, hallOfMirrors, colors == null ? Map.of() : Map.copyOf(colors));
     }
     public static void stopped(Cpu cpu){stopEpoch.incrementAndGet();for(Session s:reversedActive())if(s.cpu==cpu)finish(s,"rom ended");}
     public static void applyInput(int controller,Buttons keys){
@@ -369,6 +453,7 @@ public final class LuaScripts {
         LuaValue onFrame=LuaValue.NIL,onLoad=LuaValue.NIL,onStop=LuaValue.NIL;
         LuaValue onVideoTask = LuaValue.NIL, onAudioTask = LuaValue.NIL;
         Boolean vertexLighting;
+        Boolean hallOfMirrors;
         final Map<Integer, Integer> videoColors = new HashMap<>();
         boolean pluginCallback;
         boolean transformCallback;
@@ -381,6 +466,10 @@ public final class LuaScripts {
         Boolean frameInterpolation;
         volatile boolean stopRequested;
         volatile String status="running";
+        // File polling runs on one background thread. The queued CPU command rechecks the observed revision.
+        volatile String observedFileSource;
+        String rejectedFileSource, fileReadError;
+        Future<?> fileReload;
         boolean stateRestored,finishing,instructionCallback;int lastFrame,prints,ioCalls;
         Session(Cpu cpu,Script script){
             this.cpu=cpu;memory=Main.mem;definition=script;id=script.id();name=script.name();lastFrame=Main.video.currentFrame;

@@ -34,6 +34,18 @@ shown in the list for frame callbacks and overlapping controller overrides.
 **stop selected** releases only that script's overrides, patches and other
 resources. the group controls still act on every script.
 
+for a running standalone file opened with **add files...**, save changes in
+your external editor to reload that script automatically. the lua window can
+stay closed. reload runs the old session cleanup and starts fresh lua globals
+and hooks in the same list position without restarting the rom. syntax errors
+appear in **errors** while the last running version stays active. as with a
+manual restart, an error while executing the new script stops that session.
+
+unsaved changes in the built-in editor stay in the editor. use **run / restart
+selected** to apply that draft. automatic reload follows the running file
+version, so it resumes after you save the draft and run it from disk. mod
+folders, boot copies and saved groups keep their existing loading behavior.
+
 scripts have independent lua globals, callbacks and execution budgets. a script
 error or `emu.stop()` stops only that script; the other scripts keep running.
 **stop all** releases every script controller override and temporary memory patch. closing the editor keeps
@@ -187,6 +199,11 @@ audio rsp task. each callback receives `(data_address, data_size)`, the unsigned
 come from the guest. validate the range and microcode format before using them
 with `memory`. an audio task contains commands for the game audio microcode.
 savestate operations must run outside these callbacks. pass `nil` to unregister.
+
+`video.set_hall_of_mirrors(true|false|nil)` controls unpainted areas in Kernel64GL.
+`true` keeps old pixels, `false` clears them to black, and `nil` releases the
+override. it applies at the next frame boundary and returns whether Kernel64GL
+is the active graphics plugin.
 
 `video.set_vertex_lighting(enabled_or_nil)` overrides the lighting decision for
 newly decoded vertices. `false` uses the unlit vertex path, `true` selects the

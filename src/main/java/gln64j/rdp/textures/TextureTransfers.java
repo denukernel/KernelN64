@@ -64,8 +64,11 @@ final class TextureTransfers {
 
 		int bplTex = state.textureImage.bpl;
 		int lineBytes = line << 3;
+		int sparklePhase = sparklePhase(state, state.textureImage.address, bpl, height);
+		if (state.loadTile.uls != 0 || state.loadTile.ult != 0) sparklePhase = -1;
 		for (int y = 0; y < height; y++) {
 			System.arraycopy(rdramArray, src, tmemArray, dest, bpl);
+			if (sparklePhase >= 0) kerneln64.corruptor.Sm64DataCorruption.sparkleRow(tmemArray, dest, y, sparklePhase);
 			if ((y & 1) != 0) {
 				Interleave.Interleave(tmemArray, dest, line);
 			}
@@ -104,6 +107,7 @@ final class TextureTransfers {
 			int line = (2047 + dxt) / dxt;
 			int bpl = line << 3;
 			int height = bytes / bpl;
+			int sparklePhase = sparklePhase(state, address, bpl, height);
 
 			if (state.loadTile.size == G_IM_SIZ_32b)
 				Interleave = state.QWordInterleave;
@@ -112,6 +116,7 @@ final class TextureTransfers {
 
 			for (int y = 0; y < height; y++) {
 				System.arraycopy(rdramArray, src, tmemArray, dest, bpl);
+				if (sparklePhase >= 0) kerneln64.corruptor.Sm64DataCorruption.sparkleRow(tmemArray, dest, y, sparklePhase);
 				if ((y & 1) != 0) {
 					Interleave.Interleave(tmemArray, dest, line);
 				}
@@ -126,6 +131,12 @@ final class TextureTransfers {
 		state.textureMode = TEXTUREMODE_NORMAL;
 		state.loadType = LOADTYPE_BLOCK;
 		state.changed |= CHANGED_TMEM;
+	}
+
+	private static int sparklePhase(TextureCache state, int address, int rowBytes, int height) {
+		return rowBytes == 64 && height == 32 && state.loadTile.size == G_IM_SIZ_16b
+				&& state.textureImage.format == G_IM_FMT_RGBA
+				? kerneln64.corruptor.Sm64DataCorruption.sparklePhase(state.rdram, address) : -1;
 	}
 
 	static void loadLUT(TextureCache state, int tile) {

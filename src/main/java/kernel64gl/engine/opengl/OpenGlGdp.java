@@ -38,6 +38,7 @@ import com.sun.opengl.util.j2d.TextRenderer;
 
 
 public class OpenGlGdp {
+    private static volatile boolean newFrame = true;
     
     public class hDC {
 
@@ -140,6 +141,7 @@ public class OpenGlGdp {
 
     public static void init(GL agl) {
         gl = agl;
+        beginFrame();
         osdText = new TextRenderer(new java.awt.Font("Monospaced", java.awt.Font.PLAIN, 14), true, true);
 
         for (int i = 0; i < 1536; i++)
@@ -307,6 +309,27 @@ public class OpenGlGdp {
         }
 
 
+    }
+
+    public static void beginFrame() {
+        newFrame = true;
+    }
+
+    static void prepareFrameBackground() {
+        if (!newFrame) return;
+        newFrame = false;
+        if (kerneln64.scripting.LuaPluginHooks.hallOfMirrors(RendererSettings.hallOfMirrors)) return;
+
+        // The main target is bound here, before any task can select an offscreen color image.
+        gl.glPushAttrib(GL.GL_COLOR_BUFFER_BIT | GL.GL_SCISSOR_BIT);
+        try {
+            gl.glDisable(GL.GL_SCISSOR_TEST);
+            gl.glColorMask(true, true, true, true);
+            gl.glClearColor(0, 0, 0, 1);
+            gl.glClear(GL.GL_COLOR_BUFFER_BIT);
+        } finally {
+            gl.glPopAttrib();
+        }
     }
     
     // called by Gsp.viewport

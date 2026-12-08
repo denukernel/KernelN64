@@ -93,6 +93,8 @@ final class TimeCorruptorDialog extends JDialog {
     private Baseline baseline;
     private Preview preview;
     private boolean busy;
+    private final JTabbedPane tabs = new JTabbedPane();
+    private final TimeCorruptorDataPanel dataPanel = new TimeCorruptorDataPanel(seed, intensity, lockSeed, this::refresh);
 
     static void showTool() {
         if (window == null) window = new TimeCorruptorDialog();
@@ -111,8 +113,10 @@ final class TimeCorruptorDialog extends JDialog {
         intensity.addChangeListener(event -> intensitySlider.setValue((Integer) intensity.getValue()));
         lockSeed.addActionListener(event -> refresh());
         configureLists();
-        setContentPane(TimeCorruptorLayout.workspace(toolsPanel(), statesPanel(), generatorPanel(), historyPanel(),
+        tabs.addTab("rdram savestate effects", TimeCorruptorLayout.workspace(toolsPanel(), statesPanel(), generatorPanel(), historyPanel(),
                 stockpilePanel(), status));
+        tabs.addTab("rom / rdram fast3d and m64", dataPanel);
+        setContentPane(tabs);
         TimeCorruptorLayout.primary(corrupt);
         setMinimumSize(new Dimension(918, 604));
         addWindowFocusListener(new WindowAdapter() {
@@ -273,7 +277,10 @@ final class TimeCorruptorDialog extends JDialog {
         boolean running = cpu != null && cpu.running && Main.currentRomHash != null;
         boolean hasPreview = preview != null && cpu == preview.session().cpu();
         boolean active = hasPreview && LuaScripts.previewRunning(cpu, scriptId);
-        boolean available = running && !busy;
+        boolean available = running && !busy && !dataPanel.busy();
+        dataPanel.refresh(busy);
+        tabs.setEnabledAt(0, !dataPanel.busy());
+        tabs.setEnabledAt(1, !busy);
         boolean sm64 = TimeCorruption.supportsSm64(Main.currentRomHash);
         boolean graphics = running && supportsGraphics();
         effects.forEach((effect, check) -> {

@@ -8,8 +8,8 @@ import plugin.GfxPlugin;
 
 /** Entry points for the emulator plugin paths. */
 public final class LuaPluginHooks {
-    record VideoOverrides(Boolean lighting, Map<Integer, Integer> colors) {
-        static final VideoOverrides NONE = new VideoOverrides(null, Map.of());
+    record VideoOverrides(Boolean lighting, Boolean hallOfMirrors, Map<Integer, Integer> colors) {
+        static final VideoOverrides NONE = new VideoOverrides(null, null, Map.of());
     }
 
     record RenderPass(Cpu cpu, VideoOverrides overrides, long textureVersion,
@@ -57,6 +57,11 @@ public final class LuaPluginHooks {
     public static boolean vertexLighting(boolean guestLighting) {
         Boolean override = rendering.overrides().lighting();
         return override == null ? guestLighting : override;
+    }
+
+    public static boolean hallOfMirrors(boolean configured) {
+        Boolean override = rendering.overrides().hallOfMirrors();
+        return override == null ? configured : override;
     }
 
     public static int commandColor(int opcode, int word) {

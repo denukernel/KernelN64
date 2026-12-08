@@ -20,6 +20,8 @@ public final class Kernel64GLConfig extends JDialog {
         JCheckBox fog=new JCheckBox("Enable Fog",current.fog()),filter=new JCheckBox("Bilinear Filtering",current.bilinear());
         JCheckBox wire=new JCheckBox("Wireframe",current.wireframe()),sync=new JCheckBox("VSync at Normal Speed",current.vsync());
         JCheckBox feedback=new JCheckBox("Experimental Color Buffer Feedback",current.colorBufferFeedback());
+        JCheckBox hallOfMirrors=new JCheckBox("Hall of Mirrors",current.hallOfMirrors());
+        hallOfMirrors.setToolTipText("Keep previous pixels where nothing draws. Disable for a black background.");
         JComboBox<Kernel64GLSettings.BrightnessMode> brightness=new JComboBox<>(Kernel64GLSettings.BrightnessMode.values());
         brightness.setSelectedItem(current.brightnessMode());
         brightness.setToolTipText("Bright is the default. N64 Hardware and Wii Virtual Console use progressively darker output.");
@@ -28,6 +30,7 @@ public final class Kernel64GLConfig extends JDialog {
         JCheckBox force=new JCheckBox("Force Bilinear Over Guest Choice",a.forceBilinear()),cache=new JCheckBox("Reuse Cached Textures",a.cacheTextures());
         row(gameplay,"Resolution Preset:",resolution);row(gameplay,"Width:",width);row(gameplay,"Height:",height);
         row(gameplay,"Brightness Mode:",brightness);
+        row(gameplay,"Unpainted Background:",hallOfMirrors);
         gameplay.add(lock);gameplay.add(top);gameplay.add(fog);gameplay.add(filter);gameplay.add(sync);gameplay.add(force);
         row(gameplay,"Texture Cache Budget (MiB):",cacheSize);row(gameplay,"Texture Output:",precision);row(gameplay,"Triangles per Batch:",batch);gameplay.add(cache);gameplay.add(new JLabel("Automatic textures recommended"));
         JCheckBox textures=new JCheckBox("Render Textures",a.textures()),depth=new JCheckBox("Depth Testing",a.depthTest()),culling=new JCheckBox("Face Culling",a.culling());
@@ -44,7 +47,7 @@ public final class Kernel64GLConfig extends JDialog {
         };
         JComboBox<String> profile=new JComboBox<>(new String[]{"Custom","Gameplay Defaults","Corruption Recovery","Graphics Inspection"});
         profile.addActionListener(e->{switch(profile.getSelectedIndex()){
-            case 1->{advanced.accept(Kernel64GLSettings.advancedDefaults());fog.setSelected(true);filter.setSelected(true);wire.setSelected(false);brightness.setSelectedItem(Kernel64GLSettings.BrightnessMode.BRIGHT);}
+            case 1->{advanced.accept(Kernel64GLSettings.advancedDefaults());fog.setSelected(true);filter.setSelected(true);wire.setSelected(false);brightness.setSelectedItem(Kernel64GLSettings.BrightnessMode.BRIGHT);hallOfMirrors.setSelected(true);}
             case 2->advanced.accept(Kernel64GLSettings.corruptionDefaults());
             case 3->advanced.accept(Kernel64GLSettings.inspectionDefaults());
             default->{}
@@ -56,11 +59,12 @@ public final class Kernel64GLConfig extends JDialog {
         JButton save=new JButton("Save"),cancel=new JButton("Cancel"),reset=new JButton("Defaults");
         reset.addActionListener(e->{profile.setSelectedIndex(0);resolution.setSelectedIndex(0);width.setValue(640);height.setValue(480);lock.setSelected(false);top.setSelected(false);fog.setSelected(true);filter.setSelected(true);wire.setSelected(false);sync.setSelected(false);feedback.setSelected(false);advanced.accept(Kernel64GLSettings.advancedDefaults());
             brightness.setSelectedItem(Kernel64GLSettings.BrightnessMode.BRIGHT);
+            hallOfMirrors.setSelected(true);
         });
         save.addActionListener(e->{try{
             var options=new Kernel64GLSettings.Advanced(number(cacheSize),precision.getSelectedIndex(),force.isSelected(),textures.isSelected(),depth.isSelected(),culling.isSelected(),cache.isSelected(),view.getSelectedIndex(),number(commands),pause.isSelected(),logs.isSelected(),number(messages),number(batch));
             Kernel64GLSettings.save(new Kernel64GLSettings.Options(number(width),number(height),lock.isSelected(),top.isSelected(),fog.isSelected(),filter.isSelected(),wire.isSelected(),sync.isSelected(),options,feedback.isSelected(),
-                (Kernel64GLSettings.BrightnessMode)brightness.getSelectedItem()));dispose();
+                (Kernel64GLSettings.BrightnessMode)brightness.getSelectedItem(),hallOfMirrors.isSelected()));dispose();
         }catch(Exception error){JOptionPane.showMessageDialog(this,"Could not save settings: "+error.getMessage(),"Kernel64GL Settings",JOptionPane.ERROR_MESSAGE);}});
         cancel.addActionListener(e->dispose());JPanel buttons=new JPanel(new FlowLayout(FlowLayout.RIGHT));buttons.add(reset);buttons.add(cancel);buttons.add(save);
         add(profiles,BorderLayout.NORTH);add(center,BorderLayout.CENTER);add(buttons,BorderLayout.SOUTH);getRootPane().setDefaultButton(save);

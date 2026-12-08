@@ -47,13 +47,16 @@ public final class Kernel64GLSettings {
     public static Advanced inspectionDefaults(){return new Advanced(32,1,false,true,true,false,false,1,65536,true,true,32,256);}
     public record Options(int width, int height, boolean lockWindow, boolean alwaysOnTop,
                           boolean fog, boolean bilinear, boolean wireframe, boolean vsync, Advanced advanced,
-                          boolean colorBufferFeedback, BrightnessMode brightnessMode) {
+                          boolean colorBufferFeedback, BrightnessMode brightnessMode, boolean hallOfMirrors) {
         public Options(int width,int height,boolean lockWindow,boolean alwaysOnTop,boolean fog,boolean bilinear,boolean wireframe,boolean vsync){this(width,height,lockWindow,alwaysOnTop,fog,bilinear,wireframe,vsync,advancedDefaults());}
         public Options(int width,int height,boolean lockWindow,boolean alwaysOnTop,boolean fog,boolean bilinear,boolean wireframe,boolean vsync,Advanced advanced) {
             this(width,height,lockWindow,alwaysOnTop,fog,bilinear,wireframe,vsync,advanced,false);
         }
         public Options(int width,int height,boolean lockWindow,boolean alwaysOnTop,boolean fog,boolean bilinear,boolean wireframe,boolean vsync,Advanced advanced,boolean colorBufferFeedback) {
             this(width,height,lockWindow,alwaysOnTop,fog,bilinear,wireframe,vsync,advanced,colorBufferFeedback,BrightnessMode.BRIGHT);
+        }
+        public Options(int width,int height,boolean lockWindow,boolean alwaysOnTop,boolean fog,boolean bilinear,boolean wireframe,boolean vsync,Advanced advanced,boolean colorBufferFeedback,BrightnessMode brightnessMode) {
+            this(width,height,lockWindow,alwaysOnTop,fog,bilinear,wireframe,vsync,advanced,colorBufferFeedback,brightnessMode,true);
         }
         public Options {
             if(width<320 || width>3840 || height<240 || height>2160)
@@ -74,6 +77,7 @@ public final class Kernel64GLSettings {
             RendererSettings.diagnostics=advanced.diagnostics;RendererSettings.messageLimit=advanced.messageLimit;
             RendererSettings.batchTriangles=advanced.batchTriangles;
             RendererSettings.colorBufferFeedback=colorBufferFeedback;
+            RendererSettings.hallOfMirrors=hallOfMirrors;
             RendererSettings.brightnessGain=brightnessMode.highlightGain;
             RendererSettings.brightnessShadowRatio=brightnessMode.shadowRatio;
         }
@@ -98,7 +102,7 @@ public final class Kernel64GLSettings {
                 flag(p,"textures",true),flag(p,"depthTest",true),flag(p,"culling",true),flag(p,"cacheTextures",true),
                 number(p,"debugView",0,0,4),number(p,"commandLimit",262144,4096,1048576),flag(p,"pauseOnInvalid",false),
                 flag(p,"diagnostics",true),number(p,"messageLimit",64,1,256),number(p,"batchTriangles",512,16,512)),
-            flag(p,"colorBufferFeedback",false),BrightnessMode.load(p));
+            flag(p,"colorBufferFeedback",false),BrightnessMode.load(p),flag(p,"hallOfMirrors",true));
     }
     public static void save(Options options)throws IOException {
         Properties p=new Properties();
@@ -107,6 +111,7 @@ public final class Kernel64GLSettings {
         p.setProperty("fog",Boolean.toString(options.fog()));p.setProperty("bilinear",Boolean.toString(options.bilinear()));
         p.setProperty("wireframe",Boolean.toString(options.wireframe()));p.setProperty("vsync",Boolean.toString(options.vsync()));
         p.setProperty("colorBufferFeedback",Boolean.toString(options.colorBufferFeedback()));
+        p.setProperty("hallOfMirrors",Boolean.toString(options.hallOfMirrors()));
         p.setProperty("brightnessMode",options.brightnessMode().name());
         Advanced a=options.advanced();
         p.setProperty("cacheMiB",Integer.toString(a.cacheMiB));p.setProperty("textureDepth",Integer.toString(a.textureDepth));
