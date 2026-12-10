@@ -36,6 +36,11 @@ static HWND awtWindowHandle(JNIEnv* env, jobject window) {
     return hwnd;
 }
 
+extern "C" JNIEXPORT jlong JNICALL Java_kerneln64_ui_NativeFileChooser_windowHandle(
+        JNIEnv* env, jclass, jobject window) {
+    return reinterpret_cast<jlong>(awtWindowHandle(env, window));
+}
+
 extern "C" JNIEXPORT jint JNICALL Java_d3d11_NativeD3D11_setWindowCaptureExcluded(
         JNIEnv* env, jclass, jobject window, jboolean excluded) {
     HWND hwnd = awtWindowHandle(env, window);

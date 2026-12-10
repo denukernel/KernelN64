@@ -5,6 +5,7 @@ import java.awt.Window;
 import java.util.EnumMap;
 import java.util.Locale;
 import javax.swing.ButtonGroup;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JColorChooser;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -25,8 +26,11 @@ import kerneln64.Main;
 final class Appearance {
     private static final String THEME_KEY = "appearance.theme";
     private static final String COLOR_KEY = "appearance.custom.color";
+    private static final String WINDOW_STYLE_KEY = "appearance.windows.style";
+    private static final boolean WINDOWS = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows");
     private static final Color DEFAULT_CUSTOM = new Color(0x314661);
     private static Theme currentTheme = Theme.SYSTEM;
+    private static boolean windowsStyle;
 
     private enum Theme {
         SYSTEM("System Default", null),
@@ -53,8 +57,11 @@ final class Appearance {
         } catch (IllegalArgumentException error) {
             saved = Theme.SYSTEM;
         }
+        boolean useWindowsStyle = WINDOWS && Boolean.parseBoolean(Main.config.getProperty(WINDOW_STYLE_KEY, "false"));
         try {
-            install(saved, customColor());
+            install(saved, customColor(), useWindowsStyle);
+            currentTheme = saved;
+            windowsStyle = useWindowsStyle;
         } catch (UnsupportedLookAndFeelException | ReflectiveOperationException error) {
             System.err.println("Could not load the saved appearance: " + error.getMessage());
         }
@@ -62,6 +69,12 @@ final class Appearance {
 
     static JMenu createMenu() {
         JMenu menu = new JMenu("Appearance");
+        JCheckBoxMenuItem windowStyle = new JCheckBoxMenuItem("Native Windows Style", windowsStyle);
+        if (WINDOWS) {
+            windowStyle.setToolTipText("Use native Windows menus, Windows controls, and a compact emulation status bar");
+            menu.add(windowStyle);
+            menu.addSeparator();
+        }
         ButtonGroup group = new ButtonGroup();
         var options = new EnumMap<Theme, JRadioButtonMenuItem>(Theme.class);
         for (Theme theme : Theme.values()) {
@@ -69,6 +82,7 @@ final class Appearance {
             group.add(item);
             menu.add(item);
             options.put(theme, item);
+            item.setEnabled(!windowsStyle);
             item.addActionListener(event -> {
                 apply(theme, customColor());
                 options.get(currentTheme).setSelected(true);
@@ -76,6 +90,7 @@ final class Appearance {
         }
         menu.addSeparator();
         JMenuItem choose = new JMenuItem("Choose Custom Color...");
+        choose.setEnabled(!windowsStyle);
         choose.addActionListener(event -> {
             Color color = JColorChooser.showDialog(Main.hMainWindow, "Choose Custom Interface Color", customColor(), false);
             if (color != null) {
@@ -84,7 +99,24 @@ final class Appearance {
             }
         });
         menu.add(choose);
+        windowStyle.addActionListener(event -> {
+            setWindowsStyle(windowStyle.isSelected());
+            windowStyle.setSelected(windowsStyle);
+            options.values().forEach(option -> option.setEnabled(!windowsStyle));
+            choose.setEnabled(!windowsStyle);
+        });
         return menu;
+    }
+
+    static boolean windowsStyle() { return windowsStyle; }
+
+    private static void setWindowsStyle(boolean enabled) {
+        if (enabled == windowsStyle) return;
+        if (!applyLookAndFeel(currentTheme, customColor(), enabled)) return;
+        windowsStyle = enabled;
+        Main.config.setProperty(WINDOW_STYLE_KEY, Boolean.toString(enabled));
+        refreshWindows();
+        Main.saveConfig();
     }
 
     private static Color customColor() {
@@ -94,29 +126,42 @@ final class Appearance {
     }
 
     private static void apply(Theme theme, Color custom) {
-        try {
-            install(theme, custom);
-        } catch (UnsupportedLookAndFeelException | ReflectiveOperationException error) {
-            JOptionPane.showMessageDialog(Main.hMainWindow, "Could not apply the appearance.\n" + error.getMessage(),
-                    "Appearance", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
+        if (!applyLookAndFeel(theme, custom, windowsStyle)) return;
+        currentTheme = theme;
         Main.config.setProperty(THEME_KEY, theme.name().toLowerCase(Locale.ROOT));
         if (theme == Theme.CUSTOM) Main.config.setProperty(COLOR_KEY, String.format(Locale.ROOT, "#%06x", custom.getRGB() & 0xffffff));
-        for (Window window : Window.getWindows()) {
-            if (window instanceof JFrame || window instanceof JDialog) SwingUtilities.updateComponentTreeUI(window);
-        }
+        refreshWindows();
         Main.saveConfig();
     }
 
-    private static void install(Theme theme, Color custom) throws UnsupportedLookAndFeelException, ReflectiveOperationException {
-        if (theme == Theme.SYSTEM) {
+    private static boolean applyLookAndFeel(Theme theme, Color custom, boolean useWindowsStyle) {
+        try {
+            install(theme, custom, useWindowsStyle);
+            return true;
+        } catch (UnsupportedLookAndFeelException | ReflectiveOperationException error) {
+            JOptionPane.showMessageDialog(Main.hMainWindow, "Could not apply the appearance.\n" + error.getMessage(),
+                    "Appearance", JOptionPane.ERROR_MESSAGE);
+            return false;
+        }
+    }
+
+    private static void refreshWindows() {
+        for (Window window : Window.getWindows()) {
+            if (window instanceof JFrame || window instanceof JDialog) SwingUtilities.updateComponentTreeUI(window);
+        }
+        if (Main.hMainWindow != null && Main.hMainWindow.getJMenuBar() instanceof MenuBar menu)
+            menu.setWindowsStyle(windowsStyle);
+        if (Main.emulationStatus != null) Main.emulationStatus.setWindowsStyle(windowsStyle);
+    }
+
+    private static void install(Theme theme, Color custom, boolean useWindowsStyle)
+            throws UnsupportedLookAndFeelException, ReflectiveOperationException {
+        if (useWindowsStyle || theme == Theme.SYSTEM) {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
         } else {
             MetalLookAndFeel.setCurrentTheme(new Palette(theme == Theme.CUSTOM ? custom : theme.surface, theme));
             UIManager.setLookAndFeel(new MetalLookAndFeel());
         }
-        currentTheme = theme;
     }
 
     private static final class Palette extends DefaultMetalTheme {

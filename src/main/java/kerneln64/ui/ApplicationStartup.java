@@ -61,7 +61,7 @@ public final class ApplicationStartup {
             if (!menusPending) return;
             menusPending = false;
             panel.removeAll();
-            hMainWindow.setJMenuBar(new MenuBar());
+            MenuBar.install(hMainWindow);
             hMainWindow.pack();
             MainWindowVisibility.restore();
         });
@@ -152,7 +152,7 @@ public final class ApplicationStartup {
 
         menusPending = arguments.rom() != null;
         booting = menusPending;
-        if (!menusPending) hMainWindow.setJMenuBar(new MenuBar());
+        if (!menusPending) MenuBar.install(hMainWindow);
 
 		panel = new JPanel(new java.awt.BorderLayout());
 		panel.setPreferredSize(new java.awt.Dimension(WindowWidth, WindowHeight));

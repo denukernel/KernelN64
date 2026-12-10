@@ -1,5 +1,6 @@
 package kerneln64.debugger;
 import kerneln64.ui.CoreOptions;
+import kerneln64.ui.FileChooserFolders;
 import kerneln64.cpu.Cpu;
 import kerneln64.ui.HostMessages;
 import kerneln64.memory.Memory;
@@ -179,7 +180,7 @@ public final class DebuggerDialog extends JDialog {
         }catch(Exception e){status.setText(e.getMessage());}
     }
     private void dump(){
-        JFileChooser chooser=new JFileChooser();if(chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION)return;
+        JFileChooser chooser=FileChooserFolders.create("chooser.memory-dump", null);if(chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION)return;
         String length=JOptionPane.showInputDialog(this,"Length in bytes (1–65536)","512");if(length==null)return;
         try{int address=hex(memoryAddress.getText()),count=Integer.parseInt(length);Path path=chooser.getSelectedFile().toPath();
             if(count<1||count>65536)throw new IllegalArgumentException("Dump 1–65536 bytes");

@@ -33,7 +33,7 @@ final class StateFileActions {
         try {
             Path path=Main.stateFile().toPath();
             if(toFile) {
-                JFileChooser chooser=new JFileChooser(new File(Main.AUTO_SAVE_DIR));
+                JFileChooser chooser=FileChooserFolders.create("chooser.savestate", new File(Main.AUTO_SAVE_DIR));
                 chooser.setDialogTitle(load?"Load State From File":"Save State As File");
                 chooser.setFileFilter(new FileNameExtensionFilter("KernelN64 savestates (*.j64state)","j64state"));
                 if(!load)chooser.setSelectedFile(new File(session.rom().getName()+".j64state"));

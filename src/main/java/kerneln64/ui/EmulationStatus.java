@@ -4,6 +4,7 @@ import kerneln64.Main;
 
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.awt.SystemColor;
 import java.io.File;
 import java.util.Locale;
 import java.util.Properties;
@@ -15,25 +16,60 @@ public final class EmulationStatus extends JPanel {
     private static final boolean[] shown = { true, true, true, true, true };
     private final JLabel[] readings = new JLabel[5];
     private final JLabel recording = new JLabel();
+    private final JLabel runState = new JLabel();
+    private final JPanel frameRate = new JPanel(new BorderLayout());
+    private boolean windowsStyle;
     // Kept outside guest hardware so loading a state cannot rewind measurements.
     public static long graphicsNanos, audioNanos, idleNanos;
     private static long start, viCount;
 
     public EmulationStatus() {
         super(new BorderLayout(12, 0));
-        setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 6));
         JPanel usage = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         usage.setOpaque(false);
         String[] names = { "R4300i", "GFX", "AList", "Idle", "VI/s" };
         for (int i = 0; i < readings.length; i++) readings[i] = new JLabel(names[i] + ": —");
         for (int i = 0; i < 4; i++) usage.add(readings[i]);
         add(usage, BorderLayout.CENTER);
-        add(readings[4], BorderLayout.EAST);
+        add(runState, BorderLayout.WEST);
+        frameRate.setOpaque(false);
+        frameRate.add(readings[4], BorderLayout.CENTER);
+        add(frameRate, BorderLayout.EAST);
         recording.setVisible(false);
         add(recording, BorderLayout.SOUTH);
         readings[0].setToolTipText("Emulation-thread time outside graphics, audio lists, and frame pacing");
         readings[3].setToolTipText("Time waiting for the next video interrupt");
+        setWindowsStyle(Appearance.windowsStyle());
+    }
+
+    void setWindowsStyle(boolean enabled) {
+        windowsStyle = enabled;
+        var padding = BorderFactory.createEmptyBorder(3, 6, 3, 6);
+        var divider = UIManager.getColor("Separator.foreground");
+        if (divider == null) divider = SystemColor.controlShadow;
+        setBorder(enabled
+                ? BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, divider), padding)
+                : padding);
+        runState.setBorder(enabled
+                ? BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, divider),
+                        BorderFactory.createEmptyBorder(0, 0, 0, 10))
+                : null);
+        frameRate.setBorder(enabled
+                ? BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, divider),
+                        BorderFactory.createEmptyBorder(0, 10, 0, 0))
+                : null);
+        runState.setVisible(enabled);
+        refreshRunState();
         refreshVisibility();
+        repaint();
+    }
+
+    void refreshRunState() {
+        if (!windowsStyle) return;
+        var cpu = Main.cpu;
+        if (Main.currentRomFile == null) runState.setText("Ready");
+        else if (cpu == null || !cpu.running) runState.setText("Emulation Stopped");
+        else runState.setText(cpu.isPaused() ? "Emulation Paused" : "Emulation Running");
     }
 
     static String windowTitle(File rom) {
@@ -60,11 +96,12 @@ public final class EmulationStatus extends JPanel {
     }
 
     private void refreshVisibility() {
-        boolean any = recording.isVisible();
+        boolean any = windowsStyle || recording.isVisible();
         for (int i = 0; i < shown.length; i++) {
             readings[i].setVisible(shown[i]);
             any |= shown[i];
         }
+        frameRate.setVisible(shown[4]);
         setVisible(any);
         revalidate();
     }

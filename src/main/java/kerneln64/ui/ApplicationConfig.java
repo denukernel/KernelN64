@@ -20,7 +20,8 @@
 
 package kerneln64.ui;
 import kerneln64.state.Rewind;
-import kerneln64.Main;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 
 
 import static kerneln64.Main.*;
@@ -33,8 +34,9 @@ public final class ApplicationConfig {
 
 		try {
 			if (CONFIG_FILE.exists()) {
-				config.load(new java.io.FileInputStream(CONFIG_FILE));
-				lastRomDir = config.getProperty("last.rom.dir", ".");
+				try (var input = new FileInputStream(CONFIG_FILE)) {
+					config.load(input);
+				}
 				UseTlb = Boolean.parseBoolean(config.getProperty("use.tlb", "true"));
 				CacheInstructions = Boolean.parseBoolean(config.getProperty("use.cache", "false"));
 				UseAudio = Boolean.parseBoolean(config.getProperty("use.audio", "true"));
@@ -56,9 +58,8 @@ public final class ApplicationConfig {
 		FrameLimit = true;
 	}
 
-	public static void saveConfig()  {
+	public static synchronized void saveConfig()  {
 		try {
-			config.setProperty("last.rom.dir", lastRomDir);
 			config.setProperty("use.tlb", Boolean.toString(UseTlb));
 			config.setProperty("use.cache", Boolean.toString(CacheInstructions));
 			config.setProperty("use.audio", Boolean.toString(UseAudio));
@@ -70,7 +71,9 @@ public final class ApplicationConfig {
             config.setProperty("rewind.enabled", Boolean.toString(Rewind.enabled));
 			config.setProperty("speed.up", Boolean.toString(SpeedUp));
 
-			config.store(new java.io.FileOutputStream(CONFIG_FILE), "KernelN64 Settings");
+			try (var output = new FileOutputStream(CONFIG_FILE)) {
+				config.store(output, "KernelN64 Settings");
+			}
 		} catch (Exception e) {
 			e.printStackTrace();
 		}

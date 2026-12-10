@@ -64,7 +64,7 @@ final class RecordingEditor extends JDialog {
             current.toFront();
             return;
         }
-        JFileChooser picker = new JFileChooser(folder.toFile());
+        JFileChooser picker = FileChooserFolders.create("chooser.recording-open", folder.toFile());
         picker.setDialogTitle(TITLE);
         picker.setAcceptAllFileFilterUsed(false);
         picker.setFileFilter(new FileNameExtensionFilter("MP4 video", "mp4"));
@@ -255,11 +255,11 @@ final class RecordingEditor extends JDialog {
     }
 
     private void exportCopy() {
-        JFileChooser picker = new JFileChooser(source.getParent().toFile());
+        JFileChooser picker = FileChooserFolders.create("chooser.recording-export", source.getParent().toFile());
         picker.setDialogTitle("Export Edited MP4");
         picker.setFileFilter(new FileNameExtensionFilter("MP4 video", "mp4"));
         String filename = source.getFileName().toString().replaceFirst("(?i)\\.mp4$", "");
-        picker.setSelectedFile(source.resolveSibling(filename + "-edited.mp4").toFile());
+        picker.setSelectedFile(picker.getCurrentDirectory().toPath().resolve(filename + "-edited.mp4").toFile());
         if (picker.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
         Path chosen = picker.getSelectedFile().toPath().toAbsolutePath();
         Path output = chosen.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".mp4") ? chosen

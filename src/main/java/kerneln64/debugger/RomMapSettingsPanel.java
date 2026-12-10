@@ -8,6 +8,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutionException;
 import javax.swing.JButton;
+import kerneln64.ui.NativeFileChooser;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -65,7 +66,7 @@ public final class RomMapSettingsPanel extends JPanel {
 
     private void choose() {
         if (!hash.equals(Main.currentRomHash)) { refresh(); return; }
-        JFileChooser chooser = new JFileChooser();
+        JFileChooser chooser = new NativeFileChooser(null);
         Path directory = pendingPath == null ? lastDirectory() : pendingPath.getParent();
         if (directory == null && Main.currentRomFile != null) directory = Main.currentRomFile.toPath().toAbsolutePath().getParent();
         if (directory != null) chooser.setCurrentDirectory(directory.toFile());

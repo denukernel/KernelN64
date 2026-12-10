@@ -23,7 +23,7 @@ foreach($name in @('KernelN64D3D11.lib','KernelN64D3D11.exp')) {
     $artifact=Join-Path $build $name
     if(Test-Path -LiteralPath $artifact){Remove-Item -LiteralPath $artifact -Force}
 }
-$arguments=@('/nologo','/LD','/MT','/O2','/EHsc','/std:c++17')+@($includes|ForEach-Object{"/I$_"})+@((Join-Path $PSScriptRoot 'renderer.cpp'),"/Fo$build/renderer.obj",'/link',"/OUT:$output","/IMPLIB:$build/KernelN64D3D11.lib")+@($libraries|ForEach-Object{"/LIBPATH:$_"})+@('d3d11.lib','dxgi.lib','d3dcompiler.lib','jawt.lib','user32.lib')
+$arguments=@('/nologo','/LD','/MT','/O2','/EHsc','/std:c++17')+@($includes|ForEach-Object{"/I$_"})+@((Join-Path $PSScriptRoot 'renderer.cpp'),(Join-Path $PSScriptRoot 'file_dialog.cpp'),"/Fo$build/",'/link',"/OUT:$output","/IMPLIB:$build/KernelN64D3D11.lib")+@($libraries|ForEach-Object{"/LIBPATH:$_"})+@('d3d11.lib','dxgi.lib','d3dcompiler.lib','jawt.lib','user32.lib','ole32.lib','shell32.lib','uuid.lib')
 & "$compilerVersion/bin/Hostx64/x64/cl.exe" @arguments
 if($LASTEXITCODE -ne 0){throw 'Direct3D 11 native build failed'}
 Write-Output "Built: $output"

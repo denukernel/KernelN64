@@ -196,7 +196,7 @@ public final class CheatDialog extends JDialog {
     }
     private void remove(){var entry=selected();if(entry!=null){entries.remove(entry);publish();rebuild();notes.setText("");}}
     private void importCodes(){
-        JFileChooser chooser=new JFileChooser(".");JCheckBox nativeAddresses=new JCheckBox("File already uses this build's addresses");
+        JFileChooser chooser=FileChooserFolders.create("chooser.cheats", new java.io.File("."));JCheckBox nativeAddresses=new JCheckBox("File already uses this build's addresses");
         if(Main.decompCheats!=null)chooser.setAccessory(nativeAddresses);
         if(chooser.showOpenDialog(this)==JFileChooser.APPROVE_OPTION)try{
             var imported=CheatRepository.importCodes(Files.readString(chooser.getSelectedFile().toPath()),nativeAddresses.isSelected());

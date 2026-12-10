@@ -3,6 +3,8 @@ package kerneln64.scripting;
 import kerneln64.Main;
 import kerneln64.debugger.RomAddressHover;
 import kerneln64.ui.CodeTextArea;
+import kerneln64.ui.FileChooserFolders;
+import kerneln64.ui.NativeFileChooser;
 import kerneln64.ui.ToolColors;
 import kerneln64.ui.ToolColors.Role;
 import java.awt.*;
@@ -528,9 +530,17 @@ public final class LuaConsoleDialog extends JDialog {
     }
     private static String statusLabel(String value){return value.isEmpty()?value:Character.toUpperCase(value.charAt(0))+value.substring(1);}
     private static void text(JTextArea area,String value){if(!area.getText().equals(value)){area.setText(value);area.setCaretPosition(area.getDocument().getLength());}}
-    private JFileChooser chooser(Path path,String description,String extension){JFileChooser chooser=protectedChooser(path==null?Path.of("lua/examples"):path.toAbsolutePath().getParent());chooser.setFileFilter(new FileNameExtensionFilter(description,extension));return chooser;}
+    private JFileChooser chooser(Path path, String description, String extension) {
+        String key = "chooser.lua." + extension;
+        Path fallback = path == null ? Path.of("lua/examples") : path.toAbsolutePath().getParent();
+        JFileChooser chooser = protectedChooser(FileChooserFolders.directory(key, fallback.toFile()).toPath());
+        FileChooserFolders.rememberOnApproval(chooser, key);
+        chooser.setFileFilter(new FileNameExtensionFilter(description, extension));
+        return chooser;
+    }
 
     private JFileChooser protectedChooser(Path directory) {
+        if (!isStreamerMode()) return new NativeFileChooser(directory.toFile());
         return new JFileChooser(directory.toFile()) {
             @Override protected JDialog createDialog(Component parent) {
                 JDialog dialog = super.createDialog(parent);
@@ -590,7 +600,9 @@ public final class LuaConsoleDialog extends JDialog {
         }catch(Exception error){failure(error);}
     }
     private void openModFolder(){
-        JFileChooser folders = protectedChooser(Path.of("lua"));
+        String key = "chooser.lua.mod-folder";
+        JFileChooser folders = protectedChooser(FileChooserFolders.directory(key, Path.of("lua").toFile()).toPath());
+        FileChooserFolders.rememberOnApproval(folders, key);
         folders.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         folders.setDialogTitle("Choose Lua Mod Folder");
         if (folders.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;

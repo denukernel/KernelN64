@@ -297,12 +297,12 @@ public final class GameRecorder {
         if (active != null || romRestarting || Main.cpu == null || !Main.cpu.running || Main.currentRomFile == null) return;
         try {
             Path folder = Files.createDirectories(RECORDINGS);
-            JFileChooser chooser = new JFileChooser(folder.toFile());
+            JFileChooser chooser = FileChooserFolders.create("chooser.recording-save", folder.toFile());
             chooser.setDialogTitle(quality.preset.shorts() ? "Save YouTube Short (3 Minute Limit)" : "Save Gameplay Recording");
             chooser.setFileFilter(new FileNameExtensionFilter("MP4 video", "mp4"));
             String name = Main.currentRomFile.getName().replaceFirst("\\.[^.]+$", "");
             String suffix = quality.preset.shorts() ? "-short-" : "-";
-            chooser.setSelectedFile(folder.resolve(name + suffix + FILE_TIME.format(LocalDateTime.now()) + ".mp4").toFile());
+            chooser.setSelectedFile(chooser.getCurrentDirectory().toPath().resolve(name + suffix + FILE_TIME.format(LocalDateTime.now()) + ".mp4").toFile());
             if (chooser.showSaveDialog(Main.hMainWindow) != JFileChooser.APPROVE_OPTION) return;
             Path output = chooser.getSelectedFile().toPath().toAbsolutePath();
             if (!output.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".mp4"))
@@ -382,6 +382,7 @@ public final class GameRecorder {
         PREVIEW_TIMER.stop();
         Session recording = active;
         if (recording != null) recording.previewSource = null;
+        EmulationControl.refreshTitle();
     }
 
     private static void updatePreview() {
@@ -410,6 +411,7 @@ public final class GameRecorder {
     static synchronized void finishRomRestart(boolean running) {
         romRestarting = false;
         if (active != null && running) active.setRestarting(false);
+        EmulationControl.refreshTitle();
     }
 
     private static boolean pauseOnFastForward() {

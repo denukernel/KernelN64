@@ -241,7 +241,7 @@ public final class RomLifecycle {
         try { initializeHardware(GameSharkCartridge.isFirmware(rom.data)?8:0); }
         catch (MemoryException error) { throw new IOException("Cannot initialize emulation hardware", error); }
 
-		lastRomDir = romFile.getAbsoluteFile().getParent();
+		config.setProperty(FileChooserFolders.ROM, romFile.getAbsoluteFile().getParent());
 
         String imageHash = transientImage == null && cached && restartHash != null ? restartHash : SaveStates.romHash(rom.data);
         File saveDirectory = new File(AUTO_SAVE_DIR);
@@ -325,9 +325,9 @@ public final class RomLifecycle {
         LaunchTiming.started(loadStarted);
         LuaMixins.bind(cpu, restartScripts == null ? java.util.List.of() : restartScripts);
         cpu.startEmulation(LuaScripts.prepareBoot(cpu, currentRomHash, resumedSeverity, restartScripts, mixins));
-        EmulationControl.refreshTitle();
         CompatibilityDatabase.recordRom(romFile, currentRomHash);
         recentRoms.add(romFile);
+        EmulationControl.refreshTitle();
         saveConfig();
 		System.out.println("Started ROM: " + romFile.getName());
 	}

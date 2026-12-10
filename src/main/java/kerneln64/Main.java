@@ -57,6 +57,7 @@ import kerneln64.cpu.CpuOpcodeTable;
 import kerneln64.memory.Dma;
 import kerneln64.ui.EmulationStatus;
 import kerneln64.ui.FastForwardOptions;
+import kerneln64.ui.FileChooserFolders;
 import kerneln64.memory.Memory;
 import kerneln64.hardware.Pif;
 import kerneln64.ui.RecentRoms;
@@ -123,7 +124,6 @@ public class Main {
     public static EmulationStatus emulationStatus;
     public static final RecentRoms recentRoms = new RecentRoms();
 
-	public static String lastRomDir = ".";
 	public static KeyListener globalKeyListener;
 	public static volatile boolean isFastForward = false;
 	public static boolean f4Held = false; // Dedicated guard for F4
@@ -306,7 +306,7 @@ public class Main {
     }
 
 	public static void openRom() throws IOException, TlbException {
-		JFileChooser fileChooser = new JFileChooser(Main.lastRomDir);
+		JFileChooser fileChooser = FileChooserFolders.create(FileChooserFolders.ROM, new File("."));
 		fileChooser.setDialogTitle("Open ROM");
 		fileChooser.setAcceptAllFileFilterUsed(false);
 		fileChooser.addChoosableFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(

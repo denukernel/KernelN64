@@ -21,6 +21,9 @@ public final class MainWindowVisibility {
         boolean enabled = !LuaConsoleDialog.isStreamerMode();
         LuaConsoleDialog.setStreamerMode(enabled);
         if (!enabled) StreamCapture.close();
+        if (Main.hMainWindow != null && Main.hMainWindow.getJMenuBar() instanceof MenuBar menu) {
+            menu.refreshNativeContents();
+        }
         Main.saveConfig();
     }
 

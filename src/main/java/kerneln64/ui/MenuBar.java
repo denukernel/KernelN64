@@ -15,8 +15,11 @@ import kerneln64.Main;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.io.IOException;
+import java.io.File;
+import java.util.List;
 
 import javax.swing.*;
+import javax.swing.event.MenuEvent;
 
 
 import java.awt.*;
@@ -26,6 +29,10 @@ public class MenuBar extends JMenuBar {
     private JMenuItem pauseEmulation, stepEmulation, endEmulation;
     private JMenuItem cheatCodes, gameSharkButton;
     private boolean ending;
+    private WindowsMenuBar windowsMenu;
+    private JMenu recentRomsMenu, recordingMenu, settingsMenu;
+    private List<File> nativeRecentRoms = List.of();
+    private Cpu nativeSlotCpu;
 
     void refreshEmulationControls() {
         if (pauseEmulation == null) return;
@@ -36,6 +43,7 @@ public class MenuBar extends JMenuBar {
         boolean cheatsAvailable=running && Main.cheats.isEnabled();
         if(cheatCodes!=null)cheatCodes.setEnabled(cheatsAvailable);
         if(gameSharkButton!=null)gameSharkButton.setEnabled(cheatsAvailable);
+        refreshNativeContents();
     }
 
     public MenuBar() {
@@ -50,6 +58,67 @@ public class MenuBar extends JMenuBar {
 
         add(Box.createHorizontalGlue()); 
         refreshEmulationControls();
+    }
+
+    static void install(JFrame frame) {
+        MenuBar menu = new MenuBar();
+        frame.setJMenuBar(menu);
+        menu.setWindowsStyle(Appearance.windowsStyle());
+    }
+
+    void setWindowsStyle(boolean enabled) {
+        if (enabled == (windowsMenu != null)) return;
+        JFrame frame = Main.hMainWindow;
+        MenuSelectionManager.defaultManager().clearSelectedPath();
+        if (enabled) {
+            refreshRecentRoms();
+            nativeRecentRoms = Main.recentRoms.files();
+            nativeSlotCpu = stateSlotCpu();
+            stateSlots.refresh();
+            refreshMenu(settingsMenu);
+            refreshMenu(recordingMenu);
+            windowsMenu = new WindowsMenuBar(this);
+            frame.setMenuBar(windowsMenu);
+            setVisible(false);
+        } else {
+            frame.setMenuBar(null);
+            windowsMenu.close();
+            windowsMenu = null;
+            nativeSlotCpu = null;
+            setVisible(true);
+        }
+        frame.getRootPane().revalidate();
+        frame.repaint();
+    }
+
+    boolean dispatchNativeShortcut(KeyEvent event) {
+        return windowsMenu != null && windowsMenu.dispatchShortcut(event);
+    }
+
+    void refreshNativeContents() {
+        if (windowsMenu == null) return;
+        List<File> recent = Main.recentRoms.files();
+        if (!recent.equals(nativeRecentRoms)) {
+            nativeRecentRoms = recent;
+            refreshRecentRoms();
+        }
+        Cpu slotCpu = stateSlotCpu();
+        if (slotCpu != nativeSlotCpu) {
+            nativeSlotCpu = slotCpu;
+            stateSlots.refresh();
+        }
+        refreshMenu(settingsMenu);
+        refreshMenu(recordingMenu);
+    }
+
+    private static Cpu stateSlotCpu() {
+        Cpu cpu = Main.cpu;
+        return Main.currentRomFile != null && cpu != null && cpu.running ? cpu : null;
+    }
+
+    private static void refreshMenu(JMenu menu) {
+        MenuEvent event = new MenuEvent(menu);
+        for (var listener : menu.getMenuListeners()) listener.menuSelected(event);
     }
 
     private JMenu createHelpMenu() {
@@ -88,7 +157,7 @@ public class MenuBar extends JMenuBar {
         JMenuItem openRom = new JMenuItem("Open ROM...");
         openRom.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, ActionEvent.CTRL_MASK));
         openRom.addActionListener(e -> {
-            JFileChooser chooser = new JFileChooser(Main.lastRomDir);
+            JFileChooser chooser = FileChooserFolders.create(FileChooserFolders.ROM, new java.io.File("."));
             chooser.setDialogTitle("Open ROM");
             chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Nintendo 64 ROMs (*.z64, *.n64, *.v64, *.bin)", "z64", "n64", "v64", "bin"));
             if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) openRom(chooser.getSelectedFile());
@@ -99,32 +168,15 @@ public class MenuBar extends JMenuBar {
         exit.addActionListener(e -> Main.exit("Goodbye"));
 
         file.add(openRom);
-        JMenu recent = new JMenu("Recent ROMs");
-        recent.addMenuListener(new javax.swing.event.MenuListener() {
+        recentRomsMenu = new JMenu("Recent ROMs");
+        recentRomsMenu.addMenuListener(new javax.swing.event.MenuListener() {
             public void menuSelected(javax.swing.event.MenuEvent e) {
-                recent.removeAll();
-                int index = 1;
-                for (java.io.File rom : Main.recentRoms.files()) {
-                    JMenuItem item = new JMenuItem(index++ + "  " + rom.getName());
-                    item.setToolTipText(rom.getPath());
-                    item.addActionListener(event -> openRom(rom));
-                    recent.add(item);
-                }
-                if (Main.recentRoms.files().isEmpty()) {
-                    JMenuItem empty = new JMenuItem("No recent ROMs");
-                    empty.setEnabled(false);
-                    recent.add(empty);
-                } else {
-                    recent.addSeparator();
-                    JMenuItem clear = new JMenuItem("Clear List");
-                    clear.addActionListener(event -> { Main.recentRoms.clear(); Main.saveConfig(); });
-                    recent.add(clear);
-                }
+                refreshRecentRoms();
             }
             public void menuDeselected(javax.swing.event.MenuEvent e) {}
             public void menuCanceled(javax.swing.event.MenuEvent e) {}
         });
-        file.add(recent);
+        file.add(recentRomsMenu);
         file.addSeparator();
         JMenuItem saveState = new JMenuItem("Save State");
         saveState.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0));
@@ -136,7 +188,8 @@ public class MenuBar extends JMenuBar {
         screenshot.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F12, 0));
         screenshot.addActionListener(e -> Screenshots.request());
         file.add(screenshot);
-        file.add(GameRecorder.menu());
+        recordingMenu = GameRecorder.menu();
+        file.add(recordingMenu);
         file.add(saveState);
         file.add(loadState);
         stateSlots=new StateSlotMenu(this,saveState,loadState);file.add(stateSlots.menu);
@@ -156,6 +209,32 @@ public class MenuBar extends JMenuBar {
         file.add(exit);
 
         return file;
+    }
+
+    private void refreshRecentRoms() {
+        recentRomsMenu.removeAll();
+        List<File> files = Main.recentRoms.files();
+        int index = 1;
+        for (File rom : files) {
+            JMenuItem item = new JMenuItem(index++ + "  " + rom.getName());
+            item.setToolTipText(rom.getPath());
+            item.addActionListener(event -> openRom(rom));
+            recentRomsMenu.add(item);
+        }
+        if (files.isEmpty()) {
+            JMenuItem empty = new JMenuItem("No recent ROMs");
+            empty.setEnabled(false);
+            recentRomsMenu.add(empty);
+        } else {
+            recentRomsMenu.addSeparator();
+            JMenuItem clear = new JMenuItem("Clear List");
+            clear.addActionListener(event -> {
+                Main.recentRoms.clear();
+                Main.saveConfig();
+                refreshNativeContents();
+            });
+            recentRomsMenu.add(clear);
+        }
     }
 
     private JMenu createEmulationMenu() {
@@ -190,6 +269,7 @@ public class MenuBar extends JMenuBar {
 
     private JMenu createSettingsMenu() {
         JMenu settings = new JMenu("Settings");
+        settingsMenu = settings;
 
         JMenuItem configuration = new JMenuItem("Settings...");
         configuration.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, ActionEvent.CTRL_MASK));

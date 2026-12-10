@@ -21,15 +21,24 @@ public final class KeyboardRouting {
         Component source=event.getComponent();
         boolean inMainWindow = Main.hMainWindow != null && (source == Main.hMainWindow
                 || SwingUtilities.getWindowAncestor(source) == Main.hMainWindow);
-        if (inMainWindow && stopRecordingShortcut(event)) return true;
-        if (inMainWindow && event.getKeyCode() == KeyEvent.VK_F12
+        if (!inMainWindow) return false;
+        if (stopRecordingShortcut(event)) return true;
+        if (event.getKeyCode() == KeyEvent.VK_F12
                 && event.getModifiersEx() == (InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)) {
             if (event.getID() == KeyEvent.KEY_RELEASED) MainWindowVisibility.toggleStreamerMode();
             event.consume();
             return true;
         }
-        if(Main.cpu==null || !Main.cpu.running || Main.hMainWindow==null || Main.pif==null
-                || !inMainWindow || !gameSurface(source)
+        if (dispatchGameplay(event, source)) return true;
+        if (Main.hMainWindow.getJMenuBar() instanceof MenuBar menu && menu.dispatchNativeShortcut(event)) {
+            event.consume();
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean dispatchGameplay(KeyEvent event, Component source) {
+        if(Main.cpu==null || !Main.cpu.running || Main.pif==null || !gameSurface(source)
                 || MenuSelectionManager.defaultManager().getSelectedPath().length!=0)return false;
         if (event.getID() == KeyEvent.KEY_PRESSED && event.getKeyCode() == KeyEvent.VK_ESCAPE
                 && kerneln64.scripting.LuaMovies.abortPlayback()) {

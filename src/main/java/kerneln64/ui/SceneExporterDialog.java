@@ -13,7 +13,9 @@ import javax.swing.*;
 public final class SceneExporterDialog extends JDialog {
     private static SceneExporterDialog instance;
     private final JComboBox<ExportFiles.Format> format=new JComboBox<>(ExportFiles.Format.values());
-    private final JTextField destination=new JTextField(Path.of("Exports").toAbsolutePath().toString(),32);
+    private static final String DESTINATION = "chooser.scene-export";
+    private final JTextField destination = new JTextField(
+            FileChooserFolders.directory(DESTINATION, Path.of("Exports").toFile()).getPath(), 32);
     private final JTextField filename=new JTextField("scene",24);
     private final JTextField scale=new JTextField("1",10);
     private final JCheckBox textures=new JCheckBox("Include Textures",true);
@@ -36,7 +38,13 @@ public final class SceneExporterDialog extends JDialog {
         GridBagConstraints g=new GridBagConstraints();g.insets=new Insets(5,6,5,6);g.fill=GridBagConstraints.HORIZONTAL;
         row(fields,g,0,"Format",format);row(fields,g,1,"Destination Folder",destination);row(fields,g,2,"Filename",filename);row(fields,g,3,"Scale",scale);
         JButton browse=new JButton("Browse...");g.gridx=2;g.gridy=1;g.weightx=0;fields.add(browse,g);
-        browse.addActionListener(e->{JFileChooser chooser=new JFileChooser(destination.getText());chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);if(chooser.showOpenDialog(this)==JFileChooser.APPROVE_OPTION)destination.setText(chooser.getSelectedFile().getAbsolutePath());});
+        browse.addActionListener(e -> {
+            JFileChooser chooser = new NativeFileChooser(new java.io.File(destination.getText()));
+            chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+            destination.setText(chooser.getSelectedFile().getAbsolutePath());
+            FileChooserFolders.rememberDirectory(DESTINATION, chooser.getSelectedFile());
+        });
         g.gridx=1;g.gridy=4;fields.add(textures,g);
         status.setEditable(false);status.setLineWrap(true);status.setWrapStyleWord(true);status.setBackground(UIManager.getColor("Panel.background"));
         status.setBorder(BorderFactory.createEmptyBorder(8,12,8,12));
@@ -77,7 +85,7 @@ public final class SceneExporterDialog extends JDialog {
             }).whenComplete((result,error)->SwingUtilities.invokeLater(()->{
                 setBusy(false);writing=false;
                 if(error!=null){Throwable cause=error;while(cause.getCause()!=null)cause=cause.getCause();status.setText(cause.getMessage()==null?cause.toString():cause.getMessage());}
-                else{output=result.path();open.setEnabled(true);status.setText("Exported "+result.scene().triangles()+" triangles to:\n"+output+"\n\n"+String.join("\n",result.scene().warnings()));}
+                else{FileChooserFolders.rememberDirectory(DESTINATION, folder.toFile());output=result.path();open.setEnabled(true);status.setText("Exported "+result.scene().triangles()+" triangles to:\n"+output+"\n\n"+String.join("\n",result.scene().warnings()));}
             }));
         } catch(Exception error){status.setText(error.getMessage());}
     }

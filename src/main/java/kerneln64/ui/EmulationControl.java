@@ -96,6 +96,7 @@ public final class EmulationControl {
                 Main.hMainWindow.setTitle(Main.currentRomFile == null ? kerneln64.AppInfo.NAME
                     : EmulationStatus.windowTitle(Main.currentRomFile) + pauseLabel() + GameRecorder.titleSuffix());
                 if (Main.hMainWindow.getJMenuBar() instanceof MenuBar menu) menu.refreshEmulationControls();
+                if (Main.emulationStatus != null) Main.emulationStatus.refreshRunState();
             }
         });
     }

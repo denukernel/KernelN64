@@ -777,18 +777,20 @@ final class TimeCorruptorDialog extends JDialog {
     }
 
     private Path choose(Path directory, String title, String extension, String suggestion, boolean writing) {
-        Path location = directory.toAbsolutePath();
+        String key = "chooser.time-corruptor." + extension;
+        Path location = FileChooserFolders.directory(key, directory.toFile()).toPath();
         if (!Files.isDirectory(location)) {
             if (writing) {
                 try { Files.createDirectories(location); }
                 catch (IOException error) { showError(error); return null; }
             } else location = Path.of(".").toAbsolutePath();
         }
-        JFileChooser chooser = new JFileChooser(location.toFile());
+        JFileChooser chooser = new NativeFileChooser(location.toFile());
+        FileChooserFolders.rememberOnApproval(chooser, key);
         chooser.setDialogTitle(title);
         chooser.setFileFilter(new FileNameExtensionFilter(extension.toUpperCase(Locale.ROOT) + " files", extension));
         chooser.setAcceptAllFileFilterUsed(false);
-        if (writing) chooser.setSelectedFile(location.resolve(suggestion + "." + extension).toFile());
+        if (writing) chooser.setSelectedFile(chooser.getCurrentDirectory().toPath().resolve(suggestion + "." + extension).toFile());
         int answer = writing ? chooser.showSaveDialog(this) : chooser.showOpenDialog(this);
         if (answer != JFileChooser.APPROVE_OPTION) return null;
         Path file = chooser.getSelectedFile().toPath().toAbsolutePath();
