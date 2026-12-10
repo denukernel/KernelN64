@@ -13,9 +13,7 @@
 using Microsoft::WRL::ComPtr;
 
 namespace {
-constexpr UINT32 FRAME_RATE = 30;
 constexpr UINT32 AUDIO_RATE = 44100;
-constexpr DWORD AUDIO_BYTES = AUDIO_RATE / FRAME_RATE * 4;
 constexpr LONGLONG SECOND = 10000000;
 
 struct EncoderError {
@@ -37,7 +35,8 @@ void report(JNIEnv* env, const EncoderError& error) {
 
 class Encoder {
 public:
-    Encoder(UINT32 width, UINT32 height) : width(width), height(height) {}
+    Encoder(UINT32 width, UINT32 height, UINT32 frameRate, UINT32 bitrate)
+        : width(width), height(height), frameRate(frameRate), bitrate(bitrate), audioBytes(AUDIO_RATE / frameRate * 4) {}
     ~Encoder() {
         writer.Reset();
         if (mediaStarted) MFShutdown();
@@ -55,7 +54,7 @@ public:
         check(MFCreateSinkWriterFromURL(path, nullptr, attributes.Get(), &writer), "Could not open MP4 output");
 
         auto videoOutput = videoType(MFVideoFormat_H264);
-        check(videoOutput->SetUINT32(MF_MT_AVG_BITRATE, height == 720 ? 6500000 : 3500000),
+        check(videoOutput->SetUINT32(MF_MT_AVG_BITRATE, bitrate),
               "Could not set video bitrate");
         check(writer->AddStream(videoOutput.Get(), &videoStream), "Could not add H.264 video");
         auto videoInput = videoType(MFVideoFormat_NV12);
@@ -75,7 +74,8 @@ public:
     void write(JNIEnv* env, jintArray rgb, jbyteArray pcm) {
         const DWORD pixels = width * height;
         if (env->GetArrayLength(rgb) != static_cast<jsize>(pixels)
-            || env->GetArrayLength(pcm) != AUDIO_BYTES) throw EncoderError{"Invalid recording frame size", E_INVALIDARG};
+            || env->GetArrayLength(pcm) != static_cast<jsize>(audioBytes))
+            throw EncoderError{"Invalid recording frame size", E_INVALIDARG};
         auto video = sampleBuffer(pixels * 3 / 2);
         BYTE* bytes = nullptr;
         check(video->Lock(&bytes, nullptr, nullptr), "Could not lock video buffer");
@@ -87,14 +87,14 @@ public:
         check(video->Unlock(), "Could not unlock video buffer");
         if (image == nullptr) return;
 
-        auto audio = sampleBuffer(AUDIO_BYTES);
+        auto audio = sampleBuffer(audioBytes);
         check(audio->Lock(&bytes, nullptr, nullptr), "Could not lock PCM buffer");
-        env->GetByteArrayRegion(pcm, 0, AUDIO_BYTES, reinterpret_cast<jbyte*>(bytes));
+        env->GetByteArrayRegion(pcm, 0, audioBytes, reinterpret_cast<jbyte*>(bytes));
         check(audio->Unlock(), "Could not unlock PCM buffer");
         if (env->ExceptionCheck()) return;
 
-        LONGLONG time = frames * SECOND / FRAME_RATE;
-        LONGLONG duration = (frames + 1) * SECOND / FRAME_RATE - time;
+        LONGLONG time = frames * SECOND / frameRate;
+        LONGLONG duration = (frames + 1) * SECOND / frameRate - time;
         writeSample(videoStream, video.Get(), time, duration);
         writeSample(audioStream, audio.Get(), time, duration);
         frames++;
@@ -105,7 +105,8 @@ public:
     }
 
 private:
-    UINT32 width, height;
+    const UINT32 width, height, frameRate, bitrate;
+    const DWORD audioBytes;
     DWORD videoStream = 0, audioStream = 0;
     LONGLONG frames = 0;
     bool comStarted = false, mediaStarted = false;
@@ -117,7 +118,7 @@ private:
         check(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video), "Could not set video type");
         check(type->SetGUID(MF_MT_SUBTYPE, subtype), "Could not set video codec");
         check(MFSetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, width, height), "Could not set frame size");
-        check(MFSetAttributeRatio(type.Get(), MF_MT_FRAME_RATE, FRAME_RATE, 1), "Could not set frame rate");
+        check(MFSetAttributeRatio(type.Get(), MF_MT_FRAME_RATE, frameRate, 1), "Could not set frame rate");
         check(MFSetAttributeRatio(type.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1), "Could not set pixel aspect");
         check(type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive), "Could not set scan mode");
         check(type->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709), "Could not set color matrix");
@@ -179,12 +180,14 @@ private:
 };
 }
 
-extern "C" JNIEXPORT jlong JNICALL Java_kerneln64_ui_Mp4Encoder_open(
-        JNIEnv* env, jclass, jstring path, jint width, jint height) {
+extern "C" JNIEXPORT jlong JNICALL Java_kerneln64_ui_Mp4Encoder_openConfigured(
+        JNIEnv* env, jclass, jstring path, jint width, jint height, jint frameRate, jint bitrate) {
     try {
-        if (width <= 0 || width > 1280 || height <= 0 || height > 720 || (width & 1) || (height & 1))
+        if (width <= 0 || width > 1280 || height <= 0 || height > 1280 || (width & 1) || (height & 1))
             throw EncoderError{"Invalid MP4 dimensions", E_INVALIDARG};
-        auto encoder = std::make_unique<Encoder>(width, height);
+        if ((frameRate != 30 && frameRate != 60) || bitrate < 500000 || bitrate > 20000000)
+            throw EncoderError{"Invalid MP4 quality settings", E_INVALIDARG};
+        auto encoder = std::make_unique<Encoder>(width, height, frameRate, bitrate);
         std::wstring filename(env->GetStringLength(path), L'\0');
         env->GetStringRegion(path, 0, static_cast<jsize>(filename.size()), reinterpret_cast<jchar*>(filename.data()));
         if (env->ExceptionCheck()) return 0;

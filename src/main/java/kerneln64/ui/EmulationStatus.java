@@ -14,6 +14,7 @@ public final class EmulationStatus extends JPanel {
     private static final String[] KEYS = { "cpu", "gfx", "alist", "idle", "vi" };
     private static final boolean[] shown = { true, true, true, true, true };
     private final JLabel[] readings = new JLabel[5];
+    private final JLabel recording = new JLabel();
     // Kept outside guest hardware so loading a state cannot rewind measurements.
     public static long graphicsNanos, audioNanos, idleNanos;
     private static long start, viCount;
@@ -28,6 +29,8 @@ public final class EmulationStatus extends JPanel {
         for (int i = 0; i < 4; i++) usage.add(readings[i]);
         add(usage, BorderLayout.CENTER);
         add(readings[4], BorderLayout.EAST);
+        recording.setVisible(false);
+        add(recording, BorderLayout.SOUTH);
         readings[0].setToolTipText("Emulation-thread time outside graphics, audio lists, and frame pacing");
         readings[3].setToolTipText("Time waiting for the next video interrupt");
         refreshVisibility();
@@ -57,13 +60,22 @@ public final class EmulationStatus extends JPanel {
     }
 
     private void refreshVisibility() {
-        boolean any = false;
+        boolean any = recording.isVisible();
         for (int i = 0; i < shown.length; i++) {
             readings[i].setVisible(shown[i]);
             any |= shown[i];
         }
         setVisible(any);
         revalidate();
+    }
+
+    void showRecording(String text) {
+        recording.setText(text);
+        boolean visible = !text.isEmpty();
+        if (recording.isVisible() != visible) {
+            recording.setVisible(visible);
+            refreshVisibility();
+        }
     }
 
     static void reset() {

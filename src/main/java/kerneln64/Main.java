@@ -256,6 +256,7 @@ public class Main {
         isFastForward = enabled;
         SpeedMultiplier = shiftHeld ? 4.0f : enabled ? FastForwardOptions.multiplier() : 1.0f;
         FrameLimit = !shiftHeld;
+        kerneln64.ui.GameRecorder.fastForwardChanged();
         if (video != null) {
             video.setFrameLimit(FrameLimit);
             video.resetTimer();

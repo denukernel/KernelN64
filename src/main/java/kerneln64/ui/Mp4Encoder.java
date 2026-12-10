@@ -6,9 +6,9 @@ import java.nio.file.Path;
 
 /** Windows Media Foundation encoder. Open, write and close it on one worker thread. */
 final class Mp4Encoder {
-    static final int FRAME_RATE = 30;
+    static final int DEFAULT_FRAME_RATE = 30;
     static final int AUDIO_RATE = 44_100;
-    static final int AUDIO_BYTES = AUDIO_RATE / FRAME_RATE * 4;
+    static final int AUDIO_BITRATE = 128_000;
     private static boolean loaded;
 
     private Mp4Encoder() {}
@@ -27,7 +27,7 @@ final class Mp4Encoder {
         }
     }
 
-    static native long open(String path, int width, int height) throws IOException;
+    static native long openConfigured(String path, int width, int height, int frameRate, int bitrate) throws IOException;
     static native void write(long encoder, int[] rgb, byte[] pcm) throws IOException;
     static native void close(long encoder, boolean finish) throws IOException;
 }

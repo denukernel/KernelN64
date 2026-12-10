@@ -7,9 +7,10 @@ import java.awt.event.*;
 import javax.swing.*;
 import basiccontroller.BasicKeyboardPlugin;
 
-/** Runs before Swing accelerators: a game controller chord belongs to the game. */
+/** Routes emulator shortcuts and game controller chords before Swing accelerators. */
 public final class KeyboardRouting {
     private static boolean installed;
+    private static boolean recorderStopKeyDown;
     private KeyboardRouting() {}
     static void install() {
         if(installed)return;
@@ -18,17 +19,17 @@ public final class KeyboardRouting {
     }
     public static boolean dispatch(KeyEvent event) {
         Component source=event.getComponent();
-        if (Main.hMainWindow != null && (source == Main.hMainWindow
-                || SwingUtilities.getWindowAncestor(source) == Main.hMainWindow)
-                && event.getKeyCode() == KeyEvent.VK_F12
+        boolean inMainWindow = Main.hMainWindow != null && (source == Main.hMainWindow
+                || SwingUtilities.getWindowAncestor(source) == Main.hMainWindow);
+        if (inMainWindow && stopRecordingShortcut(event)) return true;
+        if (inMainWindow && event.getKeyCode() == KeyEvent.VK_F12
                 && event.getModifiersEx() == (InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)) {
             if (event.getID() == KeyEvent.KEY_RELEASED) MainWindowVisibility.toggleStreamerMode();
             event.consume();
             return true;
         }
         if(Main.cpu==null || !Main.cpu.running || Main.hMainWindow==null || Main.pif==null
-                || !gameSurface(source)
-                || (source!=Main.hMainWindow && SwingUtilities.getWindowAncestor(source)!=Main.hMainWindow)
+                || !inMainWindow || !gameSurface(source)
                 || MenuSelectionManager.defaultManager().getSelectedPath().length!=0)return false;
         if (event.getID() == KeyEvent.KEY_PRESSED && event.getKeyCode() == KeyEvent.VK_ESCAPE
                 && kerneln64.scripting.LuaMovies.abortPlayback()) {
@@ -51,6 +52,20 @@ public final class KeyboardRouting {
             else if(event.getID()==KeyEvent.KEY_RELEASED)keyboard.wmKeyUp(event.getKeyCode(),event.getKeyLocation());
         }
         event.consume();return true;
+    }
+
+    private static boolean stopRecordingShortcut(KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.VK_F10) return false;
+        if (event.getID() == KeyEvent.KEY_PRESSED && !recorderStopKeyDown) {
+            // Shift can be held for emulator fast-forward. Windows also uses Shift+F10 for its context menu.
+            if ((event.getModifiersEx() & ~InputEvent.SHIFT_DOWN_MASK) != 0 || !GameRecorder.stop()) return false;
+            recorderStopKeyDown = true;
+        }
+        if (!recorderStopKeyDown) return false;
+        // Keep the release away from native menu handling even if the MP4 already finished saving.
+        if (event.getID() == KeyEvent.KEY_RELEASED) recorderStopKeyDown = false;
+        event.consume();
+        return true;
     }
 
     private static boolean gameSurface(Component source) {
@@ -80,6 +95,7 @@ public final class KeyboardRouting {
         }});
     }
     public static void release() {
+        recorderStopKeyDown = false;
         Main.releaseTemporaryKeys();
         if(Main.pif!=null && Main.pif.controllerPlugin instanceof BasicKeyboardPlugin keyboard)keyboard.releaseAll();
     }
