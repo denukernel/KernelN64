@@ -98,12 +98,23 @@ public final class LuaModFolder {
     String moduleSource(String name) { return sources.get(name); }
     Path root() { return root; }
 
-    void install(LuaScripts.Session session) {
+    private LuaTable assets(Globals globals) {
         LuaTable api = new LuaTable();
-        api.set("require", new ModuleLoader(session.globals));
+        api.set("require", new ModuleLoader(globals));
         api.set("read_bin", new OneArgFunction() {
             @Override public LuaValue call(LuaValue path) { return binary(path); }
         });
+        globals.set("mod", api);
+        return api;
+    }
+
+    void installAssets(Globals globals) {
+        assets(globals);
+    }
+
+    void install(LuaScripts.Session session) {
+        LuaValue existing = session.globals.get("mod");
+        LuaTable api = existing.istable() ? existing.checktable() : assets(session.globals);
         api.set("patch_bin", new VarArgFunction() {
             @Override public Varargs invoke(Varargs args) {
                 if (session.finishing) throw new LuaError("mod.patch_bin cannot run during onstop");
@@ -139,7 +150,6 @@ public final class LuaModFolder {
                 return valueOf(length);
             }
         });
-        session.globals.set("mod", api);
     }
 
     private LuaString binary(LuaValue value) {

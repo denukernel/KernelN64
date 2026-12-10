@@ -28,6 +28,7 @@ import kerneln64.debugger.CrashDiagnostics;
 import kerneln64.memory.Dma;
 import kerneln64.rom.GameSharkCartridge;
 import kerneln64.scripting.LuaScripts;
+import kerneln64.scripting.LuaMixins;
 import kerneln64.memory.Memory;
 import kerneln64.hardware.Pif;
 import kerneln64.cpu.Registers;
@@ -121,6 +122,7 @@ public final class RomLifecycle {
         currentRomFile = null;
         restartImage = null; restartFile = null; restartHash = null;
         currentRomHash = null;
+        LuaMixins.bind(null, java.util.List.of());
         decompCheats = null;
         decompCheatsRejected = sm64UsCheats = false;
         cheatProfile = Sm64Compatibility.NONE;
@@ -167,6 +169,22 @@ public final class RomLifecycle {
     }
     private static void loadRom(File romFile, boolean restart, byte[] transientImage, LuaScripts.Script resumedSeverity)
             throws IOException, TlbException {
+        loadRom(romFile, restart, transientImage, resumedSeverity, null, java.util.Map.of());
+    }
+
+    /** Caller holds Main.class and has already staged the mixins on a clean ROM copy. */
+    public static void restartWithMixins(kerneln64.cpu.Cpu expected, byte[] image,
+                                         java.util.List<LuaScripts.Script> scripts,
+                                         java.util.Map<String, LuaMixins.Prepared> mixins)
+            throws IOException, TlbException {
+        if (cpu != expected) throw new IOException("The active ROM changed.");
+        verifyOriginalRomFile();
+        loadRom(currentRomFile, true, image, null, scripts, mixins);
+    }
+
+    private static void loadRom(File romFile, boolean restart, byte[] transientImage, LuaScripts.Script resumedSeverity,
+                                java.util.List<LuaScripts.Script> restartScripts,
+                                java.util.Map<String, LuaMixins.Prepared> mixins) throws IOException, TlbException {
 		if (romFile == null || !romFile.exists()) {
             throw new IOException("ROM file not found: " + romFile);
 		}
@@ -209,9 +227,12 @@ public final class RomLifecycle {
 
 		lastRomDir = romFile.getAbsoluteFile().getParent();
 
-		new File(AUTO_SAVE_DIR).mkdirs();
+        String imageHash = transientImage == null && cached && restartHash != null ? restartHash : SaveStates.romHash(rom.data);
+        File saveDirectory = new File(AUTO_SAVE_DIR);
+        if (!mixins.isEmpty()) saveDirectory = new File(saveDirectory, "mixins/" + imageHash);
+        java.nio.file.Files.createDirectories(saveDirectory.toPath());
         String romName = romFile.getName().substring(0, romFile.getName().lastIndexOf('.'));
-		String path = new File(AUTO_SAVE_DIR).getAbsolutePath() + "/" + romName;
+        String path = new File(saveDirectory, romName).getAbsolutePath();
 
 		sram = new kerneln64.savechips.Sram(path + ".sra");
 		mempak = new kerneln64.savechips.Mempak(path + ".mpk");
@@ -251,7 +272,7 @@ public final class RomLifecycle {
         javax.swing.SwingUtilities.invokeLater(() -> {
             if (hMainWindow != null) hMainWindow.setTitle(EmulationStatus.windowTitle(romFile));
         });
-        currentRomHash = transientImage == null && cached && restartHash != null ? restartHash : SaveStates.romHash(rom.data);
+        currentRomHash = imageHash;
         if (transientImage == null) restartHash = currentRomHash;
         kerneln64.debugger.RomMapPreferences.restore(currentRomHash);
         cheats.setFirmware(GameSharkCartridge.isFirmware(rom.data));
@@ -286,7 +307,8 @@ public final class RomLifecycle {
 		cheats.apply(mem.RDRAM, cpu, true);
         EmulationControl.started();
         LaunchTiming.started(loadStarted);
-        cpu.startEmulation(LuaScripts.prepareBoot(cpu, currentRomHash, resumedSeverity));
+        LuaMixins.bind(cpu, restartScripts == null ? java.util.List.of() : restartScripts);
+        cpu.startEmulation(LuaScripts.prepareBoot(cpu, currentRomHash, resumedSeverity, restartScripts, mixins));
         EmulationControl.refreshTitle();
         CompatibilityDatabase.recordRom(romFile, currentRomHash);
         recentRoms.add(romFile);

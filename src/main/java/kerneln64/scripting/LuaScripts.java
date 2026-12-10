@@ -31,6 +31,8 @@ public final class LuaScripts {
     private static volatile boolean pending;
     private static boolean fileWatcherStarted;
     private static int observedFrame;
+    private record BootQueue(Cpu cpu, List<Script> scripts) {}
+    private static volatile BootQueue bootQueue;
     public record Script(String id,String name,String source,LuaModFolder folder,Path sourceFile) {
         public Script(String id,String name,String source){this(id,name,source,null);}
         public Script(String id,String name,String source,LuaModFolder folder){this(id,name,source,folder,null);}
@@ -85,6 +87,7 @@ public final class LuaScripts {
     /** Restore the preview baseline and start its Lua script at the same CPU boundary. */
     public static void startPreview(Cpu cpu, Script preview, Runnable restoreBaseline) {
         verifyPreviewBoundary(cpu);
+        if (LuaMixins.declared(preview)) throw new IllegalArgumentException("Run mixins from Lua Scripting.");
         long epoch = stopEpoch.get();
         if (active.size() >= MAX_SCRIPTS && active.stream().noneMatch(s -> s.id.equals(preview.id())))
             throw new IllegalStateException("at most 32 scripts may run together");
@@ -140,25 +143,54 @@ public final class LuaScripts {
     }
 
     public static BooleanSupplier prepareBoot(Cpu cpu, String romHash, Script resumedSeverity) {
+        return prepareBoot(cpu, romHash, resumedSeverity, null, Map.of());
+    }
+
+    public static BooleanSupplier prepareBoot(Cpu cpu, String romHash, Script resumedSeverity,
+                                              List<Script> restartScripts, Map<String, LuaMixins.Prepared> mixins) {
         List<Script> scripts = new ArrayList<>(LuaBootScripts.prepare(romHash));
         if (resumedSeverity != null) {
             scripts.removeIf(script -> script.id().equals(resumedSeverity.id()) || displayListSeverity(script));
             scripts.add(resumedSeverity);
         }
+        scripts.removeIf(LuaMixins::declared);
+        if (restartScripts != null) {
+            scripts.clear();
+            scripts.addAll(restartScripts);
+        }
         if (scripts.isEmpty()) return null;
+        BootQueue queue = new BootQueue(cpu, List.copyOf(scripts));
+        bootQueue = queue;
         long epoch = stopEpoch.get();
         long bootRestoreVersion = restoreVersion;
         return () -> {
-            if (Main.cpu != cpu || !cpu.running || epoch != stopEpoch.get()) return true;
-            if (restoreVersion == bootRestoreVersion && !Main.video.hasConfiguredVideoInterrupt()) return false;
-            for (Script script : scripts) {
-                if (Main.cpu != cpu || !cpu.running || epoch != stopEpoch.get()) break;
-                if (startedOn(cpu, script.id())) continue;
-                try { start(cpu, script, epoch, List.of()); }
-                catch (RuntimeException error) { log("Lua boot: " + script.name() + ": " + error.getMessage()); }
+            if (Main.cpu == cpu && cpu.running && epoch == stopEpoch.get()
+                    && restoreVersion == bootRestoreVersion && !Main.video.hasConfiguredVideoInterrupt()) return false;
+            try {
+                for (Script script : scripts) {
+                    if (Main.cpu != cpu || !cpu.running || epoch != stopEpoch.get()) break;
+                    if (startedOn(cpu, script.id())) continue;
+                    try { start(cpu, script, epoch, List.of(), mixins.get(script.id())); }
+                    catch (RuntimeException error) { log("Lua boot: " + script.name() + ": " + error.getMessage()); }
+                }
+            } finally {
+                if (bootQueue == queue) bootQueue = null;
             }
             return true;
         };
+    }
+
+    static List<Script> restartDefinitions(Cpu cpu) {
+        var scripts = new LinkedHashMap<String, Script>();
+        BootQueue queue = bootQueue;
+        if (queue != null && queue.cpu() == cpu) {
+            for (Script script : queue.scripts()) scripts.put(script.id(), script);
+        }
+        for (Session session : active) {
+            if (session.cpu == cpu && !session.stopRequested) scripts.put(session.id, session.definition);
+        }
+        for (Script script : LuaMixins.installed(cpu)) scripts.putIfAbsent(script.id(), script);
+        return List.copyOf(scripts.values());
     }
 
     private static synchronized boolean startedOn(Cpu cpu, String id) {
@@ -166,13 +198,19 @@ public final class LuaScripts {
         return session != null && session.cpu == cpu;
     }
     static Future<?> runSelected(Script script, List<String> order){
+        LuaMixins.checkIdle();
         Cpu cpu=requireCpu();long epoch=stopEpoch.get();
         List<String> positions = List.copyOf(order);
+        if (LuaMixins.declared(script) || LuaMixins.applied(cpu, script.id()))
+            return LuaMixins.replace(cpu, script, positions);
         return cpu.submitCommand(()->{
             if(Main.cpu==cpu&&cpu.running&&epoch==stopEpoch.get())start(cpu,script,epoch,positions);
         });
     }
     static Future<?> stopSelected(String id) {
+        LuaMixins.checkIdle();
+        Cpu current = Main.cpu;
+        if (current != null && LuaMixins.applied(current, id)) return LuaMixins.stop(current, id);
         Cpu cpu = requireCpu();
         synchronized (LuaScripts.class) {
             for (Session session : active) {
@@ -188,12 +226,24 @@ public final class LuaScripts {
     }
     /** Validate the complete group before stopping anything; start in saved order. */
     public static Future<?> runGroup(List<Script> scripts){
-        List<Script> group=validateGroup(scripts);Cpu cpu=requireCpu();requestStop();long epoch=stopEpoch.get();
+        LuaMixins.checkIdle();
+        List<Script> group=validateGroup(scripts);Cpu cpu=requireCpu();
+        if (LuaMixins.applied(cpu) || group.stream().anyMatch(LuaMixins::declared))
+            return LuaMixins.change(cpu, previous -> group);
+        requestStop();long epoch=stopEpoch.get();
         return cpu.submitCommand(()->{
             if(Main.cpu!=cpu||!cpu.running||epoch!=stopEpoch.get())return;
             for(Session s:reversedActive())finish(s,"stopped");
             for(Script script:group){if(epoch!=stopEpoch.get())break;start(cpu,script,epoch,List.of());}
         });
+    }
+
+    static Future<?> stopAll() {
+        LuaMixins.checkIdle();
+        Cpu cpu = Main.cpu;
+        if (cpu != null && LuaMixins.applied(cpu)) return LuaMixins.change(cpu, scripts -> List.of());
+        requestStop();
+        return CompletableFuture.completedFuture(null);
     }
     static List<Script> validateGroup(List<Script> scripts){
         List<Script> group=List.copyOf(scripts);Set<String> ids=new HashSet<>();long size=0;
@@ -278,6 +328,11 @@ public final class LuaScripts {
             }
 
             Script replacement = new Script(session.id, session.name, source, null, path);
+            if (LuaMixins.declared(replacement)) {
+                session.rejectedFileSource = source;
+                error(session, "Run the edited mixin explicitly to restart the ROM.");
+                continue;
+            }
             long epoch = stopEpoch.get();
             Cpu cpu = session.cpu;
             session.fileReload = cpu.submitCommand(() -> {
@@ -290,6 +345,10 @@ public final class LuaScripts {
     }
 
     private static void start(Cpu cpu,Script script,long epoch,List<String> order){
+        start(cpu, script, epoch, order, null);
+    }
+
+    private static void start(Cpu cpu, Script script, long epoch, List<String> order, LuaMixins.Prepared mixin){
         int previous = active.size();
         for (int index = 0; index < active.size(); index++) {
             Session existing = active.get(index);
@@ -300,7 +359,7 @@ public final class LuaScripts {
             }
         }
         if(active.size()>=MAX_SCRIPTS)throw new IllegalStateException("at most 32 scripts may run together");
-        Session session=new Session(cpu,script);
+        Session session=new Session(cpu,script,mixin);
         synchronized(LuaScripts.class){
             if(epoch!=stopEpoch.get())return;
             history.remove(session.id);history.put(session.id,session);
@@ -313,8 +372,9 @@ public final class LuaScripts {
             while(history.size()>64){String oldest=history.entrySet().stream().filter(e->!active.contains(e.getValue())).map(Map.Entry::getKey).findFirst().orElse(null);if(oldest==null)break;history.remove(oldest);}
         }
         String chunk = "@" + (script.folder() == null ? session.name : script.folder().entryName());
-        session.execute(()->session.globals.load(script.source(),chunk).call());
-        if (script.sourceFile() != null && active.contains(session)) startFileWatcher();
+        if (mixin == null) session.execute(()->session.globals.load(script.source(),chunk).call());
+        else session.execute(mixin::start);
+        if (mixin == null && script.sourceFile() != null && active.contains(session)) startFileWatcher();
         pending=true;
     }
     /** Visible immediately to instruction hooks, including a VM currently inside Lua. */
@@ -420,7 +480,12 @@ public final class LuaScripts {
         if (lighting == null && hallOfMirrors == null && colors == null) return LuaPluginHooks.VideoOverrides.NONE;
         return new LuaPluginHooks.VideoOverrides(lighting, hallOfMirrors, colors == null ? Map.of() : Map.copyOf(colors));
     }
-    public static void stopped(Cpu cpu){stopEpoch.incrementAndGet();for(Session s:reversedActive())if(s.cpu==cpu)finish(s,"rom ended");}
+    public static void stopped(Cpu cpu){
+        stopEpoch.incrementAndGet();
+        BootQueue queue = bootQueue;
+        if (queue != null && queue.cpu() == cpu) bootQueue = null;
+        for(Session s:reversedActive())if(s.cpu==cpu)finish(s,"rom ended");
+    }
     public static void applyInput(int controller,Buttons keys){
         if(controller<0||controller>=4)return;
         for(Session s:active){
@@ -458,7 +523,12 @@ public final class LuaScripts {
         }
         log(session,why);
     }
-    private static final class ScriptAbort extends Error{ScriptAbort(String message){super(message);}}
+    static final class ScriptAbort extends Error{ScriptAbort(String message){super(message);}}
+    static void installLibraries(Globals globals, Budget budget) {
+        globals.load(new BaseLib());globals.load(new PackageLib());globals.load(new TableLib());globals.load(new StringLib());globals.load(new JseMathLib());globals.load(new Bit32Lib());globals.load(budget);
+        LoadState.install(globals);LuaC.install(globals);
+        for(String unavailable:new String[]{"io","os","luajava","debug","package","require","dofile","loadfile","load","collectgarbage","coroutine"})globals.set(unavailable,LuaValue.NIL);
+    }
     static List<Session> pluginSessions() {
         return active;
     }
@@ -472,8 +542,8 @@ public final class LuaScripts {
     }
 
     static final class Session {
-        final Cpu cpu;final Memory memory;final String id,name;final Script definition;final Globals globals=new Globals();
-        final Budget budget=new Budget(this);final Input[] inputs=new Input[4];
+        final Cpu cpu;final Memory memory;final String id,name;final Script definition;final Globals globals;
+        final Budget budget;final Input[] inputs=new Input[4];
         final LuaWatches watches = new LuaWatches();
         final LuaOverlay overlay = new LuaOverlay();
         final LuaCheckpoints checkpoints = new LuaCheckpoints();
@@ -501,11 +571,13 @@ public final class LuaScripts {
         String rejectedFileSource, fileReadError;
         Future<?> fileReload;
         boolean stateRestored,finishing,instructionCallback;int lastFrame,prints,ioCalls;
-        Session(Cpu cpu,Script script){
+        Session(Cpu cpu, Script script) { this(cpu, script, null); }
+        Session(Cpu cpu,Script script,LuaMixins.Prepared mixin){
             this.cpu=cpu;memory=Main.mem;definition=script;id=script.id();name=script.name();lastFrame=Main.video.currentFrame;
-            globals.load(new BaseLib());globals.load(new PackageLib());globals.load(new TableLib());globals.load(new StringLib());globals.load(new JseMathLib());globals.load(new Bit32Lib());globals.load(budget);
-            LoadState.install(globals);LuaC.install(globals);
-            for(String unavailable:new String[]{"io","os","luajava","debug","package","require","dofile","loadfile","load","collectgarbage","coroutine"})globals.set(unavailable,LuaValue.NIL);
+            globals = mixin == null ? new Globals() : mixin.globals();
+            budget = mixin == null ? new Budget(this) : mixin.budget();
+            if (mixin == null) installLibraries(globals, budget);
+            else budget.session = this;
             LuaApi.install(this);
             if (script.folder() != null) script.folder().install(this);
         }
@@ -574,7 +646,7 @@ public final class LuaScripts {
         static final Limit DEFAULT = new Limit(100_000, 150);
         static final Limit FRAME = new Limit(8_000_000, 500);
         static final Limit TRANSFORM = new Limit(2_000_000, 100);
-        final Session session;int remaining;long deadline;
+        Session session;int remaining;long deadline;
         private Limit limit;
         Budget(Session session){this.session=session;}
         void begin(Limit limit){
@@ -597,7 +669,7 @@ public final class LuaScripts {
             long before=System.nanoTime();try{action.run();}finally{deadline+=System.nanoTime()-before;}
         }
         @Override public void onInstruction(int pc,Varargs values,int top){
-            if(session.stopRequested)throw new ScriptAbort("script stop requested");
+            if(session != null && session.stopRequested)throw new ScriptAbort("script stop requested");
             super.onInstruction(pc,values,top);
             if(--remaining<0||(remaining&255)==0)verify();
         }

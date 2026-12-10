@@ -160,7 +160,7 @@ public final class LuaConsoleDialog extends JDialog {
         button(files,"New Script",()->add(new Document("script-"+(documents.size()+1)+".lua","")));
         button(files,"Add Files...",this::openScripts);button(files,"Add Mod Folder...",this::openModFolder);button(files,"Save Script As...",this::saveScript);button(files,"Remove",this::remove);
         button(files,"API Help",this::help);
-        button(runs,"Run All / Restart",this::runAll);button(runs,"Stop All",LuaScripts::requestStop);
+        button(runs,"Run All / Restart",this::runAll);button(runs,"Stop All",()->reportFailure(LuaScripts.stopAll()));
         button(runs,"Open Group...",()->openGroup(false));button(runs,"Save Group...",this::saveGroup);button(runs,"Run Saved Group...",()->openGroup(true));
         button(runs,"Clear Selected Log",()->{if(selected!=null)LuaScripts.clearLog(selected.id);refresh();});
         JPanel selectedActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -314,7 +314,8 @@ public final class LuaConsoleDialog extends JDialog {
     private void add(Document doc){if(documents.size()>=LuaScripts.MAX_SCRIPTS)throw new IllegalStateException("Use at most 32 scripts");documents.addElement(doc);list.setSelectedValue(doc,true);}
     private void remove(){
         if(selected==null)return;var snapshot=snapshots.get(selected.id);
-        if(snapshot!=null&&snapshot.status().equals("running"))throw new IllegalStateException("Stop the selected script before removing it");
+        if(LuaMixins.applied(Main.cpu, selected.id) || snapshot!=null&&snapshot.status().equals("running"))
+            throw new IllegalStateException("Stop the selected script before removing it");
         String hash = Main.currentRomHash;
         if (LuaBootScripts.entries(hash).stream().anyMatch(item -> item.id().equals(selected.id)))
             LuaBootScripts.set(hash, selected.id, null);
@@ -392,7 +393,8 @@ public final class LuaConsoleDialog extends JDialog {
             documents.addElement(doc);
         }
         boolean enrolled = selected != null && startup.stream().anyMatch(item -> item.id().equals(selected.id));
-        boot.setEnabled(selected != null && hash != null && Main.cpu != null && Main.cpu.running);
+        boot.setEnabled(selected != null && hash != null && Main.cpu != null && Main.cpu.running
+                && (enrolled || !LuaMixins.declared(selected.source)));
         boot.setSelected(enrolled);
         saveBoot.setEnabled(boot.isEnabled() && enrolled);
         Map<String,LuaScripts.ScriptStatus> next=new HashMap<>();for(var snapshot:LuaScripts.statuses())next.put(snapshot.id(),snapshot);snapshots=next;list.repaint();
@@ -624,12 +626,13 @@ public final class LuaConsoleDialog extends JDialog {
         JFileChooser chooser=chooser(groupFile,"Lua script groups (*.luagroup)","luagroup");if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;
         try{
             Path path=chooser.getSelectedFile().toPath().toAbsolutePath();List<LuaScripts.Script> group=LuaScriptGroups.read(path);
-            LuaScripts.requestStop();documents.clear();selected=null;
+            Future<?> transition = run ? LuaScripts.runGroup(group) : LuaScripts.stopAll();
+            documents.clear();selected=null;
             for(var script:group)documents.addElement(new Document(script));
-            groupFile=path;list.setSelectedIndex(0);if(run)runAll();
+            groupFile=path;list.setSelectedIndex(0);reportFailure(transition);
         }catch(Exception error){failure(error);}
     }
-    private void help(){showPrompt("Each script has independent globals, callbacks, output and errors.\nRun All / Restart starts the list together; Stop All stops every script.\nRun Saved Group loads and starts a saved group explicitly.\n\nAdd Mod Folder loads one entry script with its folder assets.\nmod.require(path), mod.read_bin(path), mod.patch_bin(address, path, offset, count)\n\nevent.onframe(fn), event.onloadstate(fn), event.onstop(fn)\nemu.pause(), resume(), stop() (stops only the calling script)\njoypad.set(table, port), get(port), clear(port)\n\nLater scripts override the same input fields. Memory writes run in list order.\nSee docs/Lua-scripting.md for the full API.","Lua Scripting",JOptionPane.INFORMATION_MESSAGE,JOptionPane.DEFAULT_OPTION);}
+    private void help(){showPrompt("Each script has independent globals, callbacks, output and errors.\nRun All / Restart starts the list together; Stop All stops every script.\nRun Saved Group loads and starts a saved group explicitly.\n\nPut -- @mixin on the first line and register mixin.onrom(fn) to edit a temporary cartridge before boot.\nRun and Stop restart the ROM when a mixin is applied. mixin.onboot(fn) can register live callbacks.\n\nAdd Mod Folder loads one entry script with its folder assets.\nmod.require(path), mod.read_bin(path), mod.patch_bin(address, path, offset, count)\n\nevent.onframe(fn), event.onloadstate(fn), event.onstop(fn)\nemu.pause(), resume(), stop() (stops only the calling script callbacks)\njoypad.set(table, port), get(port), clear(port)\n\nLater scripts override the same input fields. Memory writes run in list order.\nSee docs/Lua-scripting.md for the full API.","Lua Scripting",JOptionPane.INFORMATION_MESSAGE,JOptionPane.DEFAULT_OPTION);}
     private void failure(Exception error){Throwable cause=error instanceof ExecutionException&&error.getCause()!=null?error.getCause():error;showPrompt(cause.getMessage(),"Lua Scripting",JOptionPane.ERROR_MESSAGE,JOptionPane.DEFAULT_OPTION);}
     @Override public void dispose(){saveEdit();remembered=new ArrayList<>();for(int i=0;i<documents.size();i++)remembered.add(documents.get(i));timer.stop();completion.close();editorDiagnostics.close();super.dispose();}
 }

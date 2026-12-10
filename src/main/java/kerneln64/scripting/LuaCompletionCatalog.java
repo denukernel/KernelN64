@@ -114,6 +114,13 @@ final class LuaCompletionCatalog {
     }
 
     private static final String SIGNATURES = """
+        mixin.onrom(function)
+        mixin.onboot(function)
+        rom.basehash()
+        rom.size()
+        rom.read(offset, count)
+        rom.write(offset, bytes)
+        rom.append(bytes [, alignment])
         assert(value [, message])
         error(message [, level])
         getmetatable(value)

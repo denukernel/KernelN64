@@ -78,6 +78,8 @@ final class LuaBootScripts {
     }
 
     static synchronized void set(String hash, String id, LuaScripts.Script script) {
+        if (script != null && LuaMixins.declared(script))
+            throw new IllegalArgumentException("Start mixins explicitly from Lua Scripting.");
         if (hash == null || !Objects.equals(hash, currentHash)) throw new IllegalStateException("Open a ROM first.");
         if (readError != null) throw new IllegalStateException(readError);
         var next = new LinkedHashMap<>(entries);

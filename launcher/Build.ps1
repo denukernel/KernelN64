@@ -126,6 +126,7 @@ foreach ($guide in @('Lua-scripting.md', 'Kernel64GL.md', 'Controller-settings.m
 $luaOutput = Join-Path $outputRoot 'lua/examples'
 New-Item -ItemType Directory -Force -Path $luaOutput | Out-Null
 Copy-Item -LiteralPath (Join-Path $projectRoot 'lua/examples/sm64-fps-toggle.lua') -Destination $luaOutput -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot 'lua/examples/rom-mixin-demo.lua') -Destination $luaOutput -Force
 foreach ($example in @('frame-watch.lua','input-pulse.lua','sm64-audio-wobble.lua','sm64-audio-broken-scale.lua','sm64-music-tempo.lua','sm64-m64-phrase-editor.lua','sm64-alien-audio.lua','sm64-gfx-squash.lua','sm64-model-distortion.lua','sm64-world-glitch.lua','sm64-robot-puppet.lua','sm64-blj-assist.lua')) {
     Copy-Item -LiteralPath (Join-Path $projectRoot "lua/examples/$example") -Destination $luaOutput -Force
 }

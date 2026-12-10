@@ -100,6 +100,67 @@ other emulators. host files, process execution, Java access, dynamic loading
 and Lua coroutines are unavailable to scripts. file open/save belongs to the
 editor; guest save slots use the explicit API below.
 
+## rom mixins
+
+put `-- @mixin` on the first line of a script or mod folder entry and register
+one or more `mixin.onrom(function(rom) ... end)` callbacks in the entry.
+**run / restart selected** stages the callbacks against a temporary copy of
+the original cartridge, then cold boots the result. an error during staging
+leaves the current cartridge running. the file on disk stays untouched.
+
+`mixin.onboot(function() ... end)` is optional. it runs once when video
+initialization allows normal lua scripts to start. declare hooks and load
+mod assets at the top level, and put live api calls inside the boot callback.
+both phases share lua locals. `mod.require` and `mod.read_bin` are available in
+both phases for mod folders. register `event.onframe`, instruction hooks and
+other runtime callbacks during `onboot`.
+
+within `onrom`, the cartridge uses zero-based offsets into the normalized
+big-endian image.
+
+| api | behavior |
+| --- | --- |
+| `rom.basehash()` | returns the original cartridge sha-256 for revision checks |
+| `rom.size()` | returns the current staged size in bytes |
+| `rom.read(offset, count)` | reads a binary lua string |
+| `rom.write(offset, bytes)` | replaces existing bytes, with the first four format bytes protected |
+| `rom.append(bytes [, alignment])` | appends binary data and returns its cartridge offset. alignment defaults to 16 and accepts powers of two from 4 through 4096 |
+
+each transfer can contain up to 4 mib, with 16 mib total per mixin and up to
+64 mib for an expanded cartridge. mixins stage in script order against the
+same image, with later writes taking precedence. **stop selected** rebuilds
+from the original with the remaining mixins and cold boots. **stop all**
+boots the original and stops the lua list. reopening the rom or using the
+emulator restart command clears applied mixins. run mixins explicitly after
+editing. the automatic lua file reload and run-on-rom-boot options apply to
+ordinary scripts. the emulator uses a separate save-chip directory under
+`Save/mixins/<active-rom-hash>` so guest writes during a mixin run stay with
+that image. use a savestate made with the same cartridge hash.
+
+### injecting game content
+
+compile or export assets for the target game and place the resulting `.bin`
+files in the mod folder. check the exact base hash in `onrom`. use
+`rom.write(offset, mod.read_bin(path))` to replace a cartridge region or use
+`rom.append(mod.read_bin(path), alignment)` to add data and get its offset.
+update the game data or code that loads the payload.
+
+- for an object, install the model and behavior data, map them through the
+  game segment or asset tables, then add a spawn record or call the game
+  spawner from injected guest code.
+- for a level, install the level script, geometry and collision data, then
+  connect the level entry and warp records to those assets.
+- for mario behavior such as ragdoll physics, link guest code for the target
+  build and install it with a loader and a call site in the mario update
+  path. lua runtime hooks can handle input and configuration at verified
+  game addresses.
+
+pointer encoding, relocations, compression and any required cartridge
+checksum updates depend on the target build. the append result is a
+cartridge offset. translate it through the target loader before using it
+as a guest pointer. `lua/examples/rom-mixin-demo.lua` demonstrates cartridge
+writes, an appended payload, and the boot callback without external assets.
+
 ## mod folders and binary assets
 
 in **tools > lua scripting**, choose **add mod folder**, select the mod root,

@@ -11,8 +11,8 @@ import plugin.ControllerPlugin.Buttons;
 
 /** Explicit emulator APIs. No device reads or Java/file-system bridge is exposed. */
 final class LuaApi {
-    @FunctionalInterface private interface Call { Varargs invoke(Varargs args) throws Exception; }
-    private static void bind(LuaTable table,String name,Call call){table.set(name,new VarArgFunction(){@Override public Varargs invoke(Varargs args){try{return call.invoke(args);}catch(LuaError error){throw error;}catch(Exception error){throw new LuaError(error);}}});}
+    @FunctionalInterface interface Call { Varargs invoke(Varargs args) throws Exception; }
+    static void bind(LuaTable table,String name,Call call){table.set(name,new VarArgFunction(){@Override public Varargs invoke(Varargs args){try{return call.invoke(args);}catch(LuaError error){throw error;}catch(Exception error){throw new LuaError(error);}}});}
     private static final String[] BUTTONS={"A","B","Z","Start","Up","Down","Left","Right","L","R","CUp","CDown","CLeft","CRight"};
     private static final int[] MASKS={Buttons.A_BUTTON,Buttons.B_BUTTON,Buttons.Z_TRIG,Buttons.START_BUTTON,Buttons.U_DPAD,Buttons.D_DPAD,Buttons.L_DPAD,Buttons.R_DPAD,Buttons.L_TRIG,Buttons.R_TRIG,Buttons.U_CBUTTON,Buttons.D_CBUTTON,Buttons.L_CBUTTON,Buttons.R_CBUTTON};
     static void install(LuaScripts.Session s){
