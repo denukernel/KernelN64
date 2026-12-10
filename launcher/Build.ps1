@@ -64,7 +64,7 @@ if ($testSources.Count -gt 0) {
 & (Join-Path $Jdk 'bin/jar.exe') "-J-Djava.io.tmpdir=$tempRoot" --create --file (Join-Path $outputRoot 'app.jar') --main-class kerneln64.Main -C $classRoot .
 if ($LASTEXITCODE -ne 0) { throw 'JAR creation failed' }
 foreach ($library in $libraries) { Copy-Item -LiteralPath $library -Destination (Join-Path $outputRoot 'lib') -Force }
-foreach ($native in @('gluegen-rt.dll', 'jogl.dll', 'jogl_awt.dll', 'jogl_cg.dll', 'KernelN64D3D11.dll', 'KernelN64Recorder.dll')) {
+foreach ($native in @('gluegen-rt.dll', 'jogl.dll', 'jogl_awt.dll', 'jogl_cg.dll', 'KernelN64D3D11.dll', 'KernelN64Recorder.dll', 'KernelN64RecordingEditor.dll')) {
     Copy-Item -LiteralPath (Join-Path $projectRoot "KernelN64winportable/$native") -Destination (Join-Path $outputRoot 'lib') -Force
 }
 $runtime = Join-Path $outputRoot 'runtime'

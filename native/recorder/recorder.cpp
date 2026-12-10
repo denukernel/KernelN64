@@ -48,10 +48,7 @@ public:
         comStarted = true;
         check(MFStartup(MF_VERSION), "Could not start Media Foundation");
         mediaStarted = true;
-        ComPtr<IMFAttributes> attributes;
-        check(MFCreateAttributes(&attributes, 1), "Could not create encoder settings");
-        check(attributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE), "Could not set encoder timing");
-        check(MFCreateSinkWriterFromURL(path, nullptr, attributes.Get(), &writer), "Could not open MP4 output");
+        check(MFCreateSinkWriterFromURL(path, nullptr, nullptr, &writer), "Could not open MP4 output");
 
         auto videoOutput = videoType(MFVideoFormat_H264);
         check(videoOutput->SetUINT32(MF_MT_AVG_BITRATE, bitrate),

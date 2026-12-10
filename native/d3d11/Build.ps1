@@ -28,19 +28,22 @@ $arguments=@('/nologo','/LD','/MT','/O2','/EHsc','/std:c++17')+@($includes|ForEa
 if($LASTEXITCODE -ne 0){throw 'Direct3D 11 native build failed'}
 Write-Output "Built: $output"
 if ($Recorder) {
-    $recorderName = 'KernelN64Recorder'
-    $recorderOutput = Join-Path $root "KernelN64winportable/$recorderName.dll"
-    foreach ($extension in @('lib', 'exp')) {
-        $artifact = Join-Path $build "$recorderName.$extension"
-        if (Test-Path -LiteralPath $artifact) { Remove-Item -LiteralPath $artifact -Force }
+    $mediaSources = [ordered]@{ KernelN64Recorder = 'recorder'; KernelN64RecordingEditor = 'editor' }
+    foreach ($libraryName in $mediaSources.Keys) {
+        $output = Join-Path $root "KernelN64winportable/$libraryName.dll"
+        foreach ($extension in @('lib', 'exp')) {
+            $artifact = Join-Path $build "$libraryName.$extension"
+            if (Test-Path -LiteralPath $artifact) { Remove-Item -LiteralPath $artifact -Force }
+        }
+        $sourceName = $mediaSources[$libraryName]
+        $source = Join-Path $root "native/recorder/$sourceName.cpp"
+        $arguments = @('/nologo','/LD','/MT','/O2','/EHsc','/std:c++17') +
+            @($includes | ForEach-Object { "/I$_" }) +
+            @($source,"/Fo$build/$sourceName.obj",'/link',"/OUT:$output","/IMPLIB:$build/$libraryName.lib") +
+            @($libraries | ForEach-Object { "/LIBPATH:$_" }) +
+            @('mfplat.lib','mfreadwrite.lib','mfuuid.lib','ole32.lib')
+        & "$compilerVersion/bin/Hostx64/x64/cl.exe" @arguments
+        if ($LASTEXITCODE -ne 0) { throw "$libraryName native build failed" }
+        Write-Output "Built: $output"
     }
-    $recorderSource = Join-Path $root 'native/recorder/recorder.cpp'
-    $arguments = @('/nologo','/LD','/MT','/O2','/EHsc','/std:c++17') +
-        @($includes | ForEach-Object { "/I$_" }) +
-        @($recorderSource,"/Fo$build/recorder.obj",'/link',"/OUT:$recorderOutput","/IMPLIB:$build/$recorderName.lib") +
-        @($libraries | ForEach-Object { "/LIBPATH:$_" }) +
-        @('mfplat.lib','mfreadwrite.lib','mfuuid.lib','ole32.lib')
-    & "$compilerVersion/bin/Hostx64/x64/cl.exe" @arguments
-    if ($LASTEXITCODE -ne 0) { throw 'MP4 recorder native build failed' }
-    Write-Output "Built: $recorderOutput"
 }

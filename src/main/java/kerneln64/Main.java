@@ -80,6 +80,7 @@ import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.ImageIcon;
 import javax.swing.JFileChooser;
@@ -192,6 +193,7 @@ public class Main {
 	public static long cpuStartTime;
 	public static JFrame hMainWindow;
 	public static JPanel panel;
+    private static final AtomicBoolean EXITING = new AtomicBoolean();
 
 	/** Creates a new instance of Main */
 	public Main() {
@@ -207,25 +209,34 @@ public class Main {
 
 	// called by InterpreterOps, Cpu
 	public static void exit(String msg) {
-        kerneln64.ui.IdleScreen.hide();
+        if (!EXITING.compareAndSet(false, true)) return;
         if (cpu != null) cpu.running = false;
         Rewind.held = false;
-        kerneln64.ui.GameRecorder.stopAndWait();
-		CloseCpu();
-		long endTime = System.currentTimeMillis();
-		float totalTime = endTime - cpuStartTime;
-		long millisInCpu = (endTime - cpuStartTime) - video.millisInGfx - rsp.millisInDlist - rsp.millisInAlist
-				- mem.millisInAudio;
+        Thread shutdown = new Thread(() -> finishExit(msg), "KernelN64 shutdown");
+        shutdown.setDaemon(false);
+        shutdown.start();
+    }
 
-		System.out.println("DLIST %: " + ((rsp.millisInDlist / totalTime) * 100f));
-		System.out.println("ALIST %: " + ((rsp.millisInAlist / totalTime) * 100f));
-		System.out.println("GFX   %: " + ((video.millisInGfx / totalTime) * 100f));
-		System.out.println("SND   %: " + ((mem.millisInAudio / totalTime) * 100f));
-		System.out.println("CPU   %: " + ((millisInCpu / totalTime) * 100f));
-		System.out.printf("%s\n", msg);
-		Debug.close();
-		System.exit(0);
-	}
+    private static void finishExit(String msg) {
+        try {
+            kerneln64.ui.IdleScreen.hide();
+            kerneln64.ui.GameRecorder.stopAndWait();
+            CloseCpu();
+            long totalTime = System.currentTimeMillis() - cpuStartTime;
+            if (video != null && rsp != null && mem != null && totalTime > 0) {
+                long millisInCpu = totalTime - video.millisInGfx - rsp.millisInDlist - rsp.millisInAlist - mem.millisInAudio;
+                System.out.println("DLIST %: " + (rsp.millisInDlist * 100f / totalTime));
+                System.out.println("ALIST %: " + (rsp.millisInAlist * 100f / totalTime));
+                System.out.println("GFX   %: " + (video.millisInGfx * 100f / totalTime));
+                System.out.println("SND   %: " + (mem.millisInAudio * 100f / totalTime));
+                System.out.println("CPU   %: " + (millisInCpu * 100f / totalTime));
+            }
+            System.out.println(msg);
+            Debug.close();
+        } finally {
+            System.exit(0);
+        }
+    }
 
 	public static void loadConfig() {
 		ApplicationConfig.loadConfig();

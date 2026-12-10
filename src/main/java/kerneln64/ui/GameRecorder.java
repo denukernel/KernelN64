@@ -44,18 +44,24 @@ import kerneln64.Main;
 
 /** Records the rendered game and emulator audio without capturing desktop windows. */
 public final class GameRecorder {
-    private enum Framing { FIT, CROP, SMALL }
+    enum Framing {
+        FIT("Fit Full Frame"), WIDESCREEN("Widescreen"), CROP("Center Crop"), SMALL("Small Screen");
+
+        private final String label;
+        Framing(String label) { this.label = label; }
+        @Override public String toString() { return label; }
+    }
 
     enum Preset {
-        HD_WIDE("720p widescreen", 1280, 720, 6500),
+        HD_WIDE("720p widescreen", 1280, 720, 6500, Framing.WIDESCREEN),
         HD_STANDARD("720p standard (4:3)", 960, 720, 6500),
-        SD_WIDE("480p widescreen", 854, 480, 3500),
+        SD_WIDE("480p widescreen", 854, 480, 3500, Framing.WIDESCREEN),
         SD_STANDARD("480p standard (4:3)", 640, 480, 3500),
         SHORT_HD_CROP("Cropped Screen", 720, 1280, 6500, Framing.CROP),
-        SHORT_HD_WIDE("Widescreen", 720, 1280, 6500, Framing.FIT),
+        SHORT_HD_WIDE("Widescreen", 720, 1280, 6500, Framing.WIDESCREEN),
         SHORT_HD_SMALL("Small Screen", 720, 1280, 6500, Framing.SMALL),
         SHORT_SD_CROP("Cropped Screen", 480, 854, 3500, Framing.CROP),
-        SHORT_SD_WIDE("Widescreen", 480, 854, 3500, Framing.FIT),
+        SHORT_SD_WIDE("Widescreen", 480, 854, 3500, Framing.WIDESCREEN),
         SHORT_SD_SMALL("Small Screen", 480, 854, 3500, Framing.SMALL);
 
         final String label;
@@ -91,6 +97,8 @@ public final class GameRecorder {
     private static final String TITLE = "MP4 Recording";
     private static final Path RECORDINGS = Path.of("Recordings").toAbsolutePath();
     private static volatile Session active;
+    private static volatile boolean romRestarting;
+    private static volatile RecordingPreview preview;
     private static final AbstractAction PAUSE = new AbstractAction("Pause Recording") {
         @Override public void actionPerformed(java.awt.event.ActionEvent event) {
             Session recording = active;
@@ -107,6 +115,7 @@ public final class GameRecorder {
         }
     };
     private static final Timer OVERLAY_TIMER = new Timer(500, event -> updateOverlay());
+    private static final Timer PREVIEW_TIMER = new Timer(100, event -> updatePreview());
     static {
         PAUSE.setEnabled(false);
         STOP.setEnabled(false);
@@ -147,6 +156,9 @@ public final class GameRecorder {
         JMenuItem stop = new JMenuItem(STOP);
         stop.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F10, 0));
         menu.add(stop);
+        JCheckBoxMenuItem showPreview = new JCheckBoxMenuItem("Show Recording Preview", preview != null);
+        showPreview.addActionListener(event -> setPreviewVisible(showPreview.isSelected()));
+        menu.add(showPreview);
         JCheckBoxMenuItem f4Pause = new JCheckBoxMenuItem("Pause Recording with F4", pauseOnFastForward());
         f4Pause.addActionListener(event -> {
             Main.config.setProperty(F4_PAUSE_KEY, Boolean.toString(f4Pause.isSelected()));
@@ -158,16 +170,20 @@ public final class GameRecorder {
         JMenuItem openFolder = new JMenuItem("Open Recordings Folder");
         openFolder.addActionListener(event -> openRecordingsFolder());
         menu.add(openFolder);
+        JMenuItem edit = new JMenuItem("Edit Recording...");
+        edit.addActionListener(event -> RecordingEditor.choose(RECORDINGS));
+        menu.add(edit);
         JMenuItem clear = new JMenuItem("Clear All MP4 Files...");
         clear.addActionListener(event -> confirmClearRecordings());
         menu.add(clear);
         menu.addMenuListener(new MenuListener() {
             @Override public void menuSelected(MenuEvent event) {
                 Session recording = active;
-                boolean canStart = recording == null && Main.cpu != null && Main.cpu.running;
+                boolean canStart = recording == null && !romRestarting && Main.cpu != null && Main.cpu.running;
                 startItems.forEach(item -> item.setEnabled(canStart));
                 clear.setEnabled(recording == null);
                 f4Pause.setSelected(pauseOnFastForward());
+                showPreview.setSelected(preview != null);
             }
             @Override public void menuDeselected(MenuEvent event) {}
             @Override public void menuCanceled(MenuEvent event) {}
@@ -278,7 +294,7 @@ public final class GameRecorder {
     }
 
     private static void choose(Quality quality) {
-        if (active != null || Main.cpu == null || !Main.cpu.running || Main.currentRomFile == null) return;
+        if (active != null || romRestarting || Main.cpu == null || !Main.cpu.running || Main.currentRomFile == null) return;
         try {
             Path folder = Files.createDirectories(RECORDINGS);
             JFileChooser chooser = new JFileChooser(folder.toFile());
@@ -305,6 +321,7 @@ public final class GameRecorder {
 
     private static synchronized CompletableFuture<Path> start(Path output, Quality quality) throws IOException {
         if (active != null) throw new IOException("A recording is still active.");
+        if (romRestarting) throw new IOException("Wait for the ROM to finish restarting.");
         if (Main.cpu == null || !Main.cpu.running) throw new IOException("Open and run a ROM first.");
         if (Files.exists(output, LinkOption.NOFOLLOW_LINKS)) throw new IOException("That file already exists. Choose a new recording name.");
         Session recording = new Session(output.toAbsolutePath(), quality);
@@ -318,6 +335,7 @@ public final class GameRecorder {
         Session recording = active;
         if (recording == null) return "";
         if (recording.stopping) return " [saving recording]";
+        if (recording.restarting) return " [recording waiting for ROM]";
         return recording.paused() ? " [recording paused]" : " [recording]";
     }
 
@@ -326,7 +344,7 @@ public final class GameRecorder {
             Session recording = active;
             boolean canStop = recording != null && !recording.stopping;
             PAUSE.putValue(AbstractAction.NAME, canStop && recording.paused() ? "Resume Recording" : "Pause Recording");
-            PAUSE.setEnabled(canStop && !recording.fastForwardPaused);
+            PAUSE.setEnabled(canStop && !recording.fastForwardPaused && !recording.restarting);
             STOP.setEnabled(canStop);
             updateOverlay();
             if (recording == null) OVERLAY_TIMER.stop();
@@ -341,9 +359,57 @@ public final class GameRecorder {
         if (Main.emulationStatus != null) Main.emulationStatus.showRecording(recording == null ? "" : recording.overlay());
     }
 
+    private static void setPreviewVisible(boolean visible) {
+        if (visible) {
+            if (preview != null) return;
+            preview = new RecordingPreview(PAUSE, SPLIT, STOP, framing -> {
+                Session recording = active;
+                if (recording != null) recording.framing = framing;
+            }, GameRecorder::closePreview);
+            updatePreview();
+            preview.setVisible(true);
+            PREVIEW_TIMER.start();
+        } else if (preview != null) {
+            RecordingPreview window = preview;
+            closePreview(window);
+            window.dispose();
+        }
+    }
+
+    private static void closePreview(RecordingPreview window) {
+        if (preview != window) return;
+        preview = null;
+        PREVIEW_TIMER.stop();
+        Session recording = active;
+        if (recording != null) recording.previewSource = null;
+    }
+
+    private static void updatePreview() {
+        RecordingPreview window = preview;
+        if (window == null) return;
+        Session recording = active;
+        if (recording == null) {
+            window.showFrame(null, null, null, "Start recording to preview the output.");
+        } else {
+            BufferedImage image = recording.previewSource;
+            if (image == null) image = recording.latest;
+            window.showFrame(image, recording.quality.preset, recording.framing, recording.overlay());
+        }
+    }
+
     public static synchronized void fastForwardChanged() {
         Session recording = active;
         if (recording != null) recording.setFastForwardPaused(Main.isFastForward && pauseOnFastForward());
+    }
+
+    static synchronized void beginRomRestart() {
+        romRestarting = true;
+        if (active != null) active.setRestarting(true);
+    }
+
+    static synchronized void finishRomRestart(boolean running) {
+        romRestarting = false;
+        if (active != null && running) active.setRestarting(false);
     }
 
     private static boolean pauseOnFastForward() {
@@ -386,17 +452,21 @@ public final class GameRecorder {
         renderFrame(source, output, Framing.FIT);
     }
 
-    private static void renderFrame(BufferedImage source, BufferedImage output, Framing framing) {
+    static void renderFrame(BufferedImage source, BufferedImage output, Framing framing) {
         int width = output.getWidth(), height = output.getHeight();
-        double horizontal = width / (double) source.getWidth();
-        double vertical = height / (double) source.getHeight();
-        double scale = switch (framing) {
-            case CROP -> Math.max(horizontal, vertical);
-            case FIT -> Math.min(horizontal, vertical);
-            case SMALL -> Math.min(horizontal, vertical) * 0.70;
-        };
-        int fitWidth = (int) Math.round(source.getWidth() * scale);
-        int fitHeight = (int) Math.round(source.getHeight() * scale);
+        int fitWidth, fitHeight;
+        if (framing == Framing.WIDESCREEN) {
+            // Preserve the full guest frame and HUD in a 16:9 viewport, including inside portrait Shorts.
+            fitWidth = width;
+            fitHeight = Math.min(height, (int) Math.round(width * 9.0 / 16));
+        } else {
+            double horizontal = width / (double) source.getWidth();
+            double vertical = height / (double) source.getHeight();
+            double scale = framing == Framing.CROP ? Math.max(horizontal, vertical) : Math.min(horizontal, vertical);
+            if (framing == Framing.SMALL) scale *= 0.70;
+            fitWidth = (int) Math.round(source.getWidth() * scale);
+            fitHeight = (int) Math.round(source.getHeight() * scale);
+        }
         var graphics = output.createGraphics();
         try {
             graphics.setColor(Color.BLACK);
@@ -417,10 +487,13 @@ public final class GameRecorder {
         final PcmBuffer audio = new PcmBuffer();
         final CompletableFuture<Path> result = new CompletableFuture<>();
         volatile BufferedImage latest;
+        volatile BufferedImage previewSource;
+        volatile Framing framing;
         volatile boolean stopping;
         volatile boolean manualPaused;
         volatile boolean fastForwardPaused = Main.isFastForward && pauseOnFastForward();
-        volatile RuntimeException captureError;
+        volatile boolean restarting;
+        boolean readFailed;
         volatile boolean splitRequested;
         volatile int clipNumber = 1;
         volatile long clipFrames;
@@ -431,6 +504,7 @@ public final class GameRecorder {
         Session(Path output, Quality quality) {
             this.output = output;
             this.quality = quality;
+            framing = quality.preset.framing;
             frameNanos = 1_000_000_000L / quality.frameRate;
             // Leave two frames of room for AAC priming and padding in the MP4 container.
             frameLimit = quality.preset.shorts() ? SHORT_LIMIT_SECONDS * quality.frameRate - 2 : Long.MAX_VALUE;
@@ -439,12 +513,12 @@ public final class GameRecorder {
         }
 
         boolean paused() {
-            return manualPaused || fastForwardPaused;
+            return manualPaused || fastForwardPaused || restarting;
         }
 
         String overlay() {
             long seconds = clipFrames / quality.frameRate;
-            String state = stopping ? "Saving" : paused() ? "Paused" : "Recording";
+            String state = stopping ? "Saving" : restarting ? "Waiting for ROM" : paused() ? "Paused" : "Recording";
             String format = quality.preset.shorts() ? "Short" : "Clip";
             String limit = quality.preset.shorts() ? " / 03:00" : "";
             return String.format(Locale.ROOT, "%s    %s %d    %02d:%02d%s    %.1f MB", state, format, clipNumber,
@@ -452,7 +526,7 @@ public final class GameRecorder {
         }
 
         synchronized void toggleManualPause() {
-            if (stopping || fastForwardPaused) return;
+            if (stopping || fastForwardPaused || restarting) return;
             manualPaused = !manualPaused;
             resetCapture();
         }
@@ -465,9 +539,16 @@ public final class GameRecorder {
             else refreshStatus();
         }
 
+        synchronized void setRestarting(boolean restarting) {
+            if (stopping || this.restarting == restarting) return;
+            this.restarting = restarting;
+            resetCapture();
+        }
+
         private void resetCapture() {
             captureGeneration++;
             latest = null;
+            readFailed = false;
             audio.clear();
             nextCapture = System.nanoTime();
             LockSupport.unpark(worker);
@@ -476,24 +557,30 @@ public final class GameRecorder {
 
         void captureFrame() {
             long generation;
+            RecordingPreview window = preview;
             synchronized (this) {
                 long now = System.nanoTime();
-                if (stopping || paused() || now < nextCapture) return;
-                nextCapture = Math.max(now, nextCapture + frameNanos);
+                if (stopping || restarting || now < nextCapture || (paused() && window == null)) return;
+                long interval = paused() ? 100_000_000L : frameNanos;
+                nextCapture = Math.max(now, nextCapture + interval);
                 generation = captureGeneration;
             }
             try {
                 BufferedImage image = Screenshots.currentFrame();
                 synchronized (this) {
                     if (image == null || stopping || generation != captureGeneration) return;
-                    latest = image;
-                    LockSupport.unpark(worker);
+                    readFailed = false;
+                    if (window != null && window == preview) previewSource = image;
+                    if (!paused()) {
+                        latest = image;
+                        LockSupport.unpark(worker);
+                    }
                 }
             } catch (RuntimeException error) {
                 synchronized (this) {
                     if (stopping || generation != captureGeneration) return;
-                    captureError = error;
-                    requestStop();
+                    if (!readFailed) System.err.println("MP4 capture will retry after a framebuffer read error: " + error);
+                    readFailed = true;
                 }
             }
         }
@@ -502,7 +589,7 @@ public final class GameRecorder {
             if (!stopping && !paused()) audio.append(pcm, length, sampleRate, bigEndian);
         }
 
-        synchronized void requestStop() {
+        void requestStop() {
             if (stopping) return;
             stopping = true;
             LockSupport.unpark(worker);
@@ -532,7 +619,6 @@ public final class GameRecorder {
                     splitRequested = false;
                     refreshStatus();
                 }
-                if (captureError != null) throw new IOException("Could not read the game framebuffer.", captureError);
             } catch (IOException | RuntimeException | LinkageError error) {
                 failure = error;
             } finally {
@@ -582,6 +668,7 @@ public final class GameRecorder {
                 long next = 0;
                 long generation = -1;
                 BufferedImage previous = null;
+                Framing previousFraming = null;
                 while (!stopping && !splitRequested) {
                     long now = System.nanoTime();
                     long waitNanos = 0;
@@ -605,9 +692,11 @@ public final class GameRecorder {
                         else LockSupport.park();
                         continue;
                     }
-                    if (frame != previous) {
-                        renderFrame(frame, outputFrame, preset.framing);
+                    Framing currentFraming = framing;
+                    if (frame != previous || currentFraming != previousFraming) {
+                        renderFrame(frame, outputFrame, currentFraming);
                         previous = frame;
+                        previousFraming = currentFraming;
                     }
                     Mp4Encoder.write(encoder, rgb, pcm);
                     finish = true;

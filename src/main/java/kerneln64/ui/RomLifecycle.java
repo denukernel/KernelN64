@@ -65,6 +65,10 @@ public final class RomLifecycle {
 
 	public static void CloseCpu()  {
         GameRecorder.stop();
+        closeHardware();
+    }
+
+    private static void closeHardware() {
 		if (eeprom != null)
 			eeprom.close();
 		eeprom = null;
@@ -189,13 +193,25 @@ public final class RomLifecycle {
             throw new IOException("ROM file not found: " + romFile);
 		}
 
+        if (restart) GameRecorder.beginRomRestart();
+        try {
+            bootRom(romFile, restart, transientImage, resumedSeverity, restartScripts, mixins);
+        } finally {
+            if (restart) GameRecorder.finishRomRestart(cpu != null && cpu.running);
+        }
+    }
+
+    private static void bootRom(File romFile, boolean restart, byte[] transientImage, LuaScripts.Script resumedSeverity,
+                                java.util.List<LuaScripts.Script> restartScripts,
+                                java.util.Map<String, LuaMixins.Prepared> mixins) throws IOException, TlbException {
 		// Let queued graphics/EDT work finish before replacing shared plugin state.
         long loadStarted = LaunchTiming.begin();
         boolean restartingKernelGL = restart && video != null && video.gfxPlugin instanceof Kernel64GLPlugin;
 		stopCpu();
         kerneln64.corruptor.Corruptor.reset();
         kerneln64.corruptor.Sm64DataCorruption.reset();
-		CloseCpu(); // Properly shut down plugins and save chips
+        if (restart) closeHardware();
+        else CloseCpu();
         Rewind.clear(); Rewind.held = false; CrashDiagnostics.reset();
         LaunchTiming.phase(loadStarted, "previous ROM closed");
 
