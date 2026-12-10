@@ -37,6 +37,7 @@ import javax.swing.table.AbstractTableModel;
 import kernel64gl.Kernel64GLPlugin;
 import kerneln64.Main;
 import kerneln64.corruptor.Sm64AudioDriverPatch;
+import kerneln64.corruptor.Sm64DataCorruption;
 import kerneln64.corruptor.TimeCorruption;
 import kerneln64.corruptor.TimeCorruption.AsmDomain;
 import kerneln64.corruptor.TimeCorruption.AsmMode;
@@ -44,6 +45,7 @@ import kerneln64.corruptor.TimeCorruption.Effect;
 import kerneln64.corruptor.TimeCorruption.SoundMode;
 import kerneln64.corruptor.TimeCorruptorStockpile;
 import kerneln64.corruptor.TimeCorruptorStockpile.Entry;
+import kerneln64.cpu.Cpu;
 import kerneln64.scripting.LuaScripts;
 import kerneln64.state.Rewind;
 import kerneln64.state.SaveStates;
@@ -51,8 +53,8 @@ import kerneln64.state.StateSlots;
 import kerneln64.ui.StateFileActions.Session;
 
 final class TimeCorruptorDialog extends JDialog {
-    private record Baseline(String label, byte[] bytes, String romHash) {}
-    private record Preview(Session session, Entry entry, int startFrame) {}
+    private record Baseline(String label, byte[] bytes) {}
+    record Preview(Session session, Entry entry, int startFrame) {}
     private record StockpileRow(Path path, String name, TimeCorruption recipe) {}
 
     private static TimeCorruptorDialog window;
@@ -94,7 +96,7 @@ final class TimeCorruptorDialog extends JDialog {
     private Preview preview;
     private boolean busy;
     private final JTabbedPane tabs = new JTabbedPane();
-    private final TimeCorruptorDataPanel dataPanel = new TimeCorruptorDataPanel(seed, intensity, lockSeed, this::refresh);
+    private final TimeCorruptorDataPanel dataPanel = new TimeCorruptorDataPanel(seed, intensity, lockSeed, this);
 
     static void showTool() {
         if (window == null) window = new TimeCorruptorDialog();
@@ -113,9 +115,9 @@ final class TimeCorruptorDialog extends JDialog {
         intensity.addChangeListener(event -> intensitySlider.setValue((Integer) intensity.getValue()));
         lockSeed.addActionListener(event -> refresh());
         configureLists();
-        tabs.addTab("rdram savestate effects", TimeCorruptorLayout.workspace(toolsPanel(), statesPanel(), generatorPanel(), historyPanel(),
+        tabs.addTab("RDRAM", TimeCorruptorLayout.workspace(toolsPanel(), statesPanel(), generatorPanel(), historyPanel(),
                 stockpilePanel(), status));
-        tabs.addTab("rom / rdram fast3d and m64", dataPanel);
+        tabs.addTab("ROM mode", dataPanel);
         setContentPane(tabs);
         TimeCorruptorLayout.primary(corrupt);
         setMinimumSize(new Dimension(918, 604));
@@ -130,7 +132,7 @@ final class TimeCorruptorDialog extends JDialog {
         JPanel toggles = new JPanel(new GridLayout(0, 1, 0, 1));
         for (Effect effect : Effect.values()) {
             var check = new JCheckBox(effect.label, effect == Effect.TEXTURES
-                    || effect == Effect.TEXT && TimeCorruption.supportsSm64(Main.currentRomHash));
+                    || effect == Effect.TEXT && TimeCorruption.supportsSm64(TimeCorruption.activeRecipeHash()));
             effects.put(effect, check);
             toggles.add(check);
             if (effect == Effect.ASM || effect == Effect.SOUND_SEQUENCER) check.addActionListener(event -> refresh());
@@ -272,7 +274,7 @@ final class TimeCorruptorDialog extends JDialog {
         menu.show(stockpileTable, event.getX(), event.getY());
     }
 
-    private void refresh() {
+    void refresh() {
         var cpu = Main.cpu;
         boolean running = cpu != null && cpu.running && Main.currentRomHash != null;
         boolean hasPreview = preview != null && cpu == preview.session().cpu();
@@ -281,7 +283,7 @@ final class TimeCorruptorDialog extends JDialog {
         dataPanel.refresh(busy);
         tabs.setEnabledAt(0, !dataPanel.busy());
         tabs.setEnabledAt(1, !busy);
-        boolean sm64 = TimeCorruption.supportsSm64(Main.currentRomHash);
+        boolean sm64 = TimeCorruption.supportsSm64(TimeCorruption.activeRecipeHash());
         boolean graphics = running && supportsGraphics();
         effects.forEach((effect, check) -> {
             check.setEnabled(!busy);
@@ -296,6 +298,10 @@ final class TimeCorruptorDialog extends JDialog {
                 String tip = switch (effect) {
                     case GODDARD -> "Deforms the animated head mesh on the title screen.";
                     case ASM -> "The seed selects verified 32-bit instruction words from the chosen RDRAM range.";
+                    case BIRDS -> "Bend bird chirps and fly-away sounds with the current seed and intensity.";
+                    case AMBIENT -> "Bend waterfalls, wind, water, and castle grounds ambience.";
+                    case BIRD_SWAP -> "Replace bird calls with seeded sound effects from their original sound banks.";
+                    case AMBIENT_SWAP -> "Replace ambient sounds with other looping sounds. Intensity controls how many sound types change.";
                     default -> null;
                 };
                 check.setToolTipText(sm64 ? tip : "Requires the supported SM64 US extended ROM.");
@@ -352,7 +358,7 @@ final class TimeCorruptorDialog extends JDialog {
             if (LuaScripts.previewRunning(session.cpu(), scriptId))
                 throw new IOException("Restore the baseline before saving a new one.");
             SaveStates.save(file);
-            return new Baseline(name, TimeCorruptorStockpile.readBaseline(file), session.hash());
+            return new Baseline(name, TimeCorruptorStockpile.readBaseline(file));
         }), selected -> selectBaseline(selected, "Baseline saved. Choose effects and click Corrupt."));
     }
 
@@ -375,11 +381,16 @@ final class TimeCorruptorDialog extends JDialog {
         if (session == null || slot == null) return;
         startTask(() -> onCpu(session, () -> {
             Path file = StateSlots.current().path(slot);
+            String originalHash = TimeCorruption.activeRecipeHash();
+            if (!Files.isRegularFile(file) && !session.hash().equals(originalHash)
+                    && Sm64DataCorruption.canRestoreOriginalBaseline(originalHash)) {
+                file = new StateSlots(Path.of(Main.AUTO_SAVE_DIR), session.rom(), originalHash).path(slot);
+            }
             if (!Files.isRegularFile(file)) throw new IOException("Slot " + slot + " is empty.");
             byte[] state = TimeCorruptorStockpile.readBaseline(file);
             restoreState(state);
             LuaScripts.stopPreview(session.cpu(), scriptId);
-            return new Baseline("Slot " + slot, state, session.hash());
+            return new Baseline("Slot " + slot, state);
         }), selected -> {
             preview = null;
             selectBaseline(selected, "Slot restored. Choose effects and click Corrupt.");
@@ -389,7 +400,7 @@ final class TimeCorruptorDialog extends JDialog {
     private void openBaseline() {
         Path file = choose(Path.of(Main.AUTO_SAVE_DIR), "Use Savestate", "j64state", "", false);
         if (file == null) return;
-        startTask(() -> new Baseline(file.getFileName().toString(), TimeCorruptorStockpile.readBaseline(file), null),
+        startTask(() -> new Baseline(file.getFileName().toString(), TimeCorruptorStockpile.readBaseline(file)),
                 selected -> selectBaseline(selected, "Savestate selected. Choose effects and click Corrupt."));
     }
 
@@ -406,7 +417,7 @@ final class TimeCorruptorDialog extends JDialog {
             Entry entry = imported.entry();
             refreshStockpile(imported.path());
             loadRecipe(entry);
-            selectBaseline(new Baseline(file.getFileName().toString(), entry.baseline(), entry.recipe().romHash()),
+            selectBaseline(new Baseline(file.getFileName().toString(), entry.baseline()),
                     "Entry loaded. Replay it from the stockpile or use its baseline for a fresh seed.");
         });
     }
@@ -507,8 +518,6 @@ final class TimeCorruptorDialog extends JDialog {
         Session session = currentSession();
         if (session == null || baseline == null) return;
         try {
-            if (baseline.romHash() != null && !baseline.romHash().equals(session.hash()))
-                throw new IllegalArgumentException("This baseline belongs to a different ROM.");
             intensity.commitEdit();
             int amount = (Integer) intensity.getValue();
             EnumSet<Effect> selected = EnumSet.noneOf(Effect.class);
@@ -523,7 +532,7 @@ final class TimeCorruptorDialog extends JDialog {
             AsmMode mode = selected.contains(Effect.ASM) ? (AsmMode) asmMode.getSelectedItem() : AsmMode.RANDOM;
             SoundMode sound = selected.contains(Effect.SOUND_SEQUENCER)
                     ? (SoundMode) soundMode.getSelectedItem() : SoundMode.NOTE_SCRAMBLE;
-            var recipe = new TimeCorruption(session.hash(), chosenSeed, amount, selected,
+            var recipe = new TimeCorruption(TimeCorruption.activeRecipeHash(), chosenSeed, amount, selected,
                     TimeCorruption.CURRENT_VERSION, domain, mode, sound);
             runPreview(session, new Entry(recipe, baseline.bytes()), true, false);
         } catch (ParseException error) {
@@ -561,26 +570,17 @@ final class TimeCorruptorDialog extends JDialog {
 
     private void runPreview(Session session, Entry entry, boolean addToStash, boolean useEntryBaseline) {
         TimeCorruption recipe = entry.recipe();
-        if (!recipe.romHash().equals(session.hash())) {
+        if (!recipe.romHash().equals(session.hash()) && !recipe.romHash().equals(TimeCorruption.activeRecipeHash())) {
             showError(new IllegalArgumentException("Open the ROM that matches this entry."));
             return;
         }
-        var script = new LuaScripts.Script(scriptId, "Kernel Time Corruptor Preview", recipe.luaSource());
-        startTask(() -> onCpu(session, () -> {
-            if (recipe.needsOpenGl() && !supportsGraphics())
-                throw new IOException("This recipe uses texture effects that require Kernel64GL or glN64j.");
-            LuaScripts.startPreview(session.cpu(), script, () -> {
-                try { restoreState(entry.baseline()); }
-                catch (IOException error) { throw new UncheckedIOException(error); }
-            });
-            return new Preview(session, entry, Main.video.currentFrame);
-        }), result -> {
+        startTask(() -> onCpu(session, () -> launchPreview(session, entry, null)), result -> {
             preview = result;
             loadRecipe(entry);
             if (addToStash) addToStash(entry);
             stashList.setSelectedValue(entry, true);
             if (useEntryBaseline) {
-                selectBaseline(new Baseline("Baseline from seed " + recipe.seed(), entry.baseline(), recipe.romHash()),
+                selectBaseline(new Baseline("Baseline from seed " + recipe.seed(), entry.baseline()),
                         "Entry baseline selected.");
             }
             String message = session.cpu().isPaused() ? "Preview loaded. Resume emulation to see the result."
@@ -594,6 +594,64 @@ final class TimeCorruptorDialog extends JDialog {
             status.setText(message);
             if (message.contains("sampling instructions")) watchSceneSample(result);
         });
+    }
+
+    Preview previewForRestart(Cpu expected) {
+        Preview candidate = preview;
+        return candidate != null && candidate.session().cpu() == expected && previewIsActive(candidate) ? candidate : null;
+    }
+
+    boolean previewIsActive(Preview candidate) {
+        return LuaScripts.previewRunning(candidate.session().cpu(), scriptId);
+    }
+
+    Preview resumeAfterRomRestart(Cpu cpu, Preview previous, Sm64DataCorruption.RestartSource previousRom) throws Exception {
+        Session session = currentSession();
+        if (session == null || session.cpu() != cpu) throw new IOException("The active ROM changed.");
+        Entry entry = previous.entry();
+        TimeCorruption recipe = entry.recipe();
+        String originalHash = TimeCorruption.activeRecipeHash();
+        if (!recipe.romHash().equals(session.hash()) && !recipe.romHash().equals(originalHash)) {
+            // Entries made before combo support could identify the outgoing patched image.
+            recipe = new TimeCorruption(originalHash, recipe.seed(), recipe.intensity(), recipe.effects(),
+                    recipe.version(), recipe.asmDomain(), recipe.asmMode(), recipe.soundMode());
+            entry = new Entry(recipe, entry.baseline());
+        }
+        Entry resumedEntry = entry;
+        return onCpu(session, () -> launchPreview(session, resumedEntry, previousRom));
+    }
+
+    void showResumedPreview(Preview resumed) {
+        if (resumed == null) return;
+        preview = resumed;
+        Entry entry = resumed.entry();
+        if (!stashModel.contains(entry)) addToStash(entry);
+        stashList.setSelectedValue(entry, true);
+        selectBaseline(new Baseline("Baseline from seed " + entry.recipe().seed(), entry.baseline()),
+                "RDRAM preview resumed with seed " + entry.recipe().seed() + ".");
+        var snapshot = LuaScripts.script(scriptId);
+        if (snapshot != null && snapshot.output().contains("sampling instructions")) {
+            status.setText(vmdReport(snapshot));
+            watchSceneSample(resumed);
+        }
+    }
+
+    private Preview launchPreview(Session session, Entry entry, Sm64DataCorruption.RestartSource previousRom)
+            throws IOException {
+        TimeCorruption recipe = entry.recipe();
+        if (recipe.needsOpenGl() && !supportsGraphics())
+            throw new IOException("This recipe uses texture effects that require Kernel64GL or glN64j.");
+        var script = new LuaScripts.Script(scriptId, "Kernel Time Corruptor Preview", recipe.luaSource());
+        byte[][] baseline = {entry.baseline()};
+        LuaScripts.startPreview(session.cpu(), script, () -> {
+            try {
+                if (SaveStates.restoreCorruptionBaselineAfterRestart(baseline[0], previousRom))
+                    baseline[0] = SaveStates.capture();
+                Rewind.clear();
+            } catch (IOException error) { throw new UncheckedIOException(error); }
+        });
+        Entry resumed = baseline[0] == entry.baseline() ? entry : new Entry(recipe, baseline[0]);
+        return new Preview(session, resumed, Main.video.currentFrame);
     }
 
     private static String vmdReport(LuaScripts.ScriptSnapshot snapshot) {
@@ -646,11 +704,13 @@ final class TimeCorruptorDialog extends JDialog {
             restoreState(result.entry().baseline());
             LuaScripts.stopPreview(result.session().cpu(), scriptId);
             return null;
-        }), ignored -> status.setText("Clean baseline restored. The result remains in stash history."));
+        }), ignored -> status.setText(Sm64DataCorruption.canRestoreOriginalBaseline(TimeCorruption.activeRecipeHash())
+                ? "RDRAM baseline restored. ROM mode is still active."
+                : "Clean baseline restored. The result remains in stash history."));
     }
 
     private static void restoreState(byte[] baseline) throws IOException {
-        SaveStates.restore(baseline);
+        SaveStates.restoreCorruptionBaseline(baseline);
         Rewind.clear();
     }
 

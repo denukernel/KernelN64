@@ -72,6 +72,12 @@ public final class Sm64AudioDriverPatch {
         }
     }
 
+    static boolean ownsSite(Cpu cpu, ByteBuffer ram, int site) {
+        Sm64AudioDriverPatch owner = active;
+        return owner != null && owner.cpu == cpu && owner.ram == ram && owner.site == site
+                && ram.getInt(site) == ((ORIGINAL & 0xffffff00) | owner.patchByte);
+    }
+
     static void beforeInstruction(Cpu cpu, int pc, int instruction, ByteBuffer ram) {
         Sm64AudioDriverPatch owner = active;
         if (owner == null || owner.cpu != cpu || owner.ram != ram

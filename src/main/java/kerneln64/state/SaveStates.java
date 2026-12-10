@@ -1,6 +1,7 @@
 package kerneln64.state;
 import gln64j.GLN64jPlugin;
 import kerneln64.cheats.CheatEngine;
+import kerneln64.corruptor.Sm64DataCorruption;
 import kerneln64.hardware.Rsp;
 import kerneln64.Main;
 
@@ -170,6 +171,21 @@ public final class SaveStates {
     }
 
     public static void restore(byte[] state) throws IOException {
+        restore(state, false, null);
+    }
+
+    public static void restoreCorruptionBaseline(byte[] state) throws IOException {
+        restore(state, true, null);
+    }
+
+    /** Returns true if cached assets were translated from the outgoing ROM-mode image. */
+    public static boolean restoreCorruptionBaselineAfterRestart(byte[] state, Sm64DataCorruption.RestartSource previous)
+            throws IOException {
+        return restore(state, true, previous);
+    }
+
+    private static boolean restore(byte[] state, boolean corruptionBaseline, Sm64DataCorruption.RestartSource previous)
+            throws IOException {
         kerneln64.debugger.DisplayListInspector.cancel();
         kerneln64.debugger.PerformanceProfiler.reset();
         requireRom();
@@ -180,7 +196,12 @@ public final class SaveStates {
             try (DataInputStream in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(state)))) {
                 if(in.readInt()!=MAGIC)throw new IOException("Unsupported save-state format.");
                 int version=in.readInt();if(version<1 || version>VERSION)throw new IOException("Unsupported save-state format.");
-                if (!in.readUTF().equals(Main.currentRomHash)) throw new IOException("This state belongs to a different ROM.");
+                String stateHash = in.readUTF();
+                boolean differentImage = !stateHash.equals(Main.currentRomHash);
+                boolean fromOriginal = differentImage && corruptionBaseline && Sm64DataCorruption.canRestoreOriginalBaseline(stateHash);
+                boolean fromPrevious = differentImage && !fromOriginal && previous != null && previous.matches(stateHash);
+                if (differentImage && !fromOriginal && !fromPrevious)
+                    throw new IOException("This state belongs to a different ROM.");
                 String audio = Main.audio.audioPlugin == null ? "none" : Main.audio.audioPlugin.getClass().getName();
                 String graphics = Main.video.gfxPlugin == null ? "none" : Main.video.gfxPlugin.getClass().getName();
                 String savedAudio = in.readUTF(), savedGraphics = in.readUTF();
@@ -241,12 +262,14 @@ public final class SaveStates {
                 restored = true;
                 Main.cpu.invalidateAllCode();
                 Main.cheats.restoreUndo(undo,Main.mem.RDRAM);
+                if (corruptionBaseline) Sm64DataCorruption.restoreRomAssets(fromOriginal, fromPrevious ? previous : null);
                 Main.video.resetTimer();
                 if (Main.audio.audioPlugin instanceof aziaudio.AziAudioPlugin) aziaudio.AziAudioPlugin.stateAudio().flushOutput();
                 GraphicsState.restored();
                 Main.cpu.pauseState.cancelStep();
                 kerneln64.scripting.LuaScripts.stateRestored();
                 Main.rsp.lastValidAudioTaskTime = System.currentTimeMillis();
+                return fromPrevious;
             } catch (ReflectiveOperationException e) { throw new IOException("Cannot restore emulator state", e); }
             finally { if (!restored) Main.cpu.cop1.setMode32(previousMode); }
         }

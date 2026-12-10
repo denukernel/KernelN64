@@ -54,14 +54,18 @@ public class BasicAudioPlugin implements AudioPlugin {
 
     public class WriteLineData implements Runnable {
         byte[] buffer;
+        private final int sampleRate;
 
         public WriteLineData(byte[] source, int offset, int length) {
             buffer = new byte[length];
             System.arraycopy(source, offset, buffer, 0, length);
+            sampleRate = frequency;
         }
 
         public void run() {
             SourceDataLine output=line;
+            if (kerneln64.Main.UseAudio && (kerneln64.Main.cpu == null || !kerneln64.Main.cpu.isPaused()))
+                kerneln64.ui.GameRecorder.audio(buffer, buffer.length, sampleRate, true);
             if(output!=null && output.isOpen())try{output.write(buffer,0,buffer.length);}catch(IllegalStateException closed){}
         }
     };

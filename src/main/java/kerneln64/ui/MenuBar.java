@@ -136,6 +136,7 @@ public class MenuBar extends JMenuBar {
         screenshot.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F12, 0));
         screenshot.addActionListener(e -> Screenshots.request());
         file.add(screenshot);
+        file.add(GameRecorder.menu());
         file.add(saveState);
         file.add(loadState);
         stateSlots=new StateSlotMenu(this,saveState,loadState);file.add(stateSlots.menu);

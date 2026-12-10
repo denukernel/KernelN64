@@ -7,10 +7,23 @@ final class TimeCorruptionEffects {
     static String lua(int version) {
         boolean sequencer = version >= TimeCorruption.SOUND_SEQUENCER_VERSION;
         boolean driver = version >= TimeCorruption.UNCANNY_AUDIO_VERSION;
+        boolean ambient = version >= TimeCorruption.AMBIENT_AUDIO_VERSION;
+        boolean ambientSwap = version >= TimeCorruption.AMBIENT_SWAP_VERSION;
         String audio = driver ? TimeCorruptionAudio.DRIVER_LUA
                 : version >= TimeCorruption.SOUND_EVENTS_VERSION ? TimeCorruptionAudio.EVENT_LUA
                 : sequencer ? TimeCorruptionAudio.LUA : "if effects.music then event.onsm64(\"audio_mix\", distort_music) end";
-        String body = LUA.replace("@SOUND_GUARD@", sequencer && !driver ? " or effects.sound_sequencer" : "")
+        if (ambient) audio += """
+                if effects.birds then corruptor.set("sm64_bird_pitch", seed, intensity) end
+                if effects.ambient then corruptor.set("sm64_ambient_pitch", seed, intensity) end
+                """;
+        if (ambientSwap) audio += """
+                if effects.bird_swap then corruptor.set("sm64_bird_swap", seed, intensity) end
+                if effects.ambient_swap then corruptor.set("sm64_ambient_swap", seed, intensity) end
+                """;
+        String soundGuard = sequencer && !driver ? " or effects.sound_sequencer" : "";
+        if (ambient) soundGuard += " or effects.birds or effects.ambient";
+        if (ambientSwap) soundGuard += " or effects.bird_swap or effects.ambient_swap";
+        String body = LUA.replace("@SOUND_GUARD@", soundGuard)
                 .replace("@DRIVER_STATE@", driver ? " or effects.sound_sequencer" : "")
                 .replace("@AUDIO@", audio.stripTrailing())
                 .replace("        @SOUND_RESET@\n", sequencer ? "        reset_sound_sequencer()\n" : "");
@@ -28,7 +41,6 @@ final class TimeCorruptionEffects {
 
     private static final String LUA = """
 
-            assert(emu.romhash() == rom_hash, "this corruption belongs to a different rom")
             assert(seed == math.floor(seed) and seed >= -2147483648 and seed <= 2147483647,
                 "seed must fit a signed 32-bit integer")
             assert(intensity == math.floor(intensity) and intensity >= 1 and intensity <= 100,

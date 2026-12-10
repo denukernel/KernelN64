@@ -154,8 +154,11 @@ final class AudioPlayer implements Runnable {
 
             if (chunk > 0 && tempBuf != null && !suppressOutput) {
                 SourceDataLine output = audio.line;
-                if (audio.running && output != null) {
+                if (audio.running) {
                     AziAudioSettings.processOutput(tempBuf, chunk);
+                    kerneln64.ui.GameRecorder.audio(tempBuf, chunk, AudioCode.OUTPUT_SAMPLE_RATE, false);
+                }
+                if (audio.running && output != null) {
                     try {
                         if (output.isOpen()) output.write(tempBuf, 0, chunk);
                         else audio.discardOutput(output);

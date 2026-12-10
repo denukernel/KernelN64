@@ -203,6 +203,7 @@ final class LuaCompletionCatalog {
         emu.ram_size()
         emu.romname()
         emu.romhash()
+        emu.rombasehash()
         emu.pause()
         emu.resume()
         emu.stop()

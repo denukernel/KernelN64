@@ -5,11 +5,14 @@ import java.util.*;
 /** Bounded US sequence decoder. Edits keep command widths, branches and banks intact. */
 public final class Sm64M64Corruption {
     public enum Mode {
-        OFF, DURATION, POSITION, SHORT_NOTES, NOTE_LENGTH;
+        OFF, DURATION, POSITION, SHORT_NOTES, NOTE_LENGTH, FULL_REMIX;
         @Override public String toString() { return name().toLowerCase(Locale.ROOT).replace('_', ' '); }
     }
     private record Cursor(int offset, long stack, boolean large) {}
     private record Instruction(int script, int width, boolean large) {}
+    private record Beat(int offset, int tick, boolean explicit) {}
+    record Jump(int command, boolean large, int firstDestination, int endDestination) {}
+    record Remix(byte[] sequence, Map<Integer, Jump> jumps, List<Integer> destinations, boolean supported) {}
     private final byte[] data;
     private final Map<Integer, Instruction> instructions = new TreeMap<>();
     private final Set<Integer> entries = new HashSet<>();
@@ -24,14 +27,141 @@ public final class Sm64M64Corruption {
     private int variable(int p) { return at(p) >= 128 ? 2 : 1; }
 
     public static byte[] edit(byte[] original, Mode mode, int seed, int intensity) {
+        return edit(original, Set.of(mode), seed, intensity);
+    }
+
+    public static byte[] edit(byte[] original, Set<Mode> modes, int seed, int intensity) {
+        return prepare(original, modes, seed, intensity).sequence;
+    }
+
+    static Remix prepare(byte[] original, Set<Mode> modes, int seed, int intensity) {
+        if (modes.isEmpty() || modes.equals(Set.of(Mode.OFF))) return unchanged(original);
         var decoder = new Sm64M64Corruption(original.clone());
         try {
             decoder.readSetup();
             decoder.trace(0, 0, false);
-            if (!decoder.valid || decoder.notes.isEmpty()) return original.clone();
-            decoder.change(mode, new Random(seed), intensity);
-            return decoder.data;
-        } catch (IllegalArgumentException error) { return original.clone(); }
+            if (!decoder.valid || decoder.notes.isEmpty()) return unchanged(original);
+            boolean fullRemix = modes.contains(Mode.FULL_REMIX);
+            if (fullRemix) decoder.remixRhythm(new Random(seed ^ 0x52485954), intensity);
+            for (Mode mode : new Mode[] {Mode.DURATION, Mode.POSITION, Mode.NOTE_LENGTH, Mode.SHORT_NOTES}) {
+                if (modes.contains(mode)) decoder.change(mode, new Random(seed), intensity);
+            }
+            return fullRemix ? decoder.remix() : new Remix(decoder.data, Map.of(), List.of(), false);
+        } catch (IllegalArgumentException error) { return unchanged(original); }
+    }
+
+    private static Remix unchanged(byte[] original) {
+        return new Remix(original.clone(), Map.of(), List.of(), false);
+    }
+
+    private void remixRhythm(Random random, int intensity) {
+        int nextPair = 0;
+        for (var entry : instructions.entrySet()) {
+            int first = entry.getKey();
+            Instruction ins = entry.getValue();
+            if (ins.script != 2 || first < nextPair || !(at(first) == 0xc0 || explicitNote(first, ins.large))) continue;
+            int second = first + ins.width;
+            if (!explicitNote(second, ins.large) || entries.contains(second)) continue;
+            int following = second + instructions.get(second).width;
+            // The next explicit note resets the inherited delay. Keep the pair away
+            // from any alternate entry to the moved note and preserve the pair's end tick.
+            if (!explicitNote(following, ins.large) || random.nextInt(100) >= intensity) continue;
+            int left = delayAt(first), right = delayAt(second), total = left + right;
+            if (left == 0 || right == 0) continue;
+            int firstWidth = variable(first + 1), secondWidth = variable(second + 1);
+            int min = Math.max(1, total - (secondWidth == 1 ? 127 : 32767));
+            int max = Math.min(total - 1, firstWidth == 1 ? 127 : 32767);
+            if (min >= max) continue;
+            int replacement = min + random.nextInt(max - min);
+            if (replacement >= left) replacement++;
+            writeDelay(first, firstWidth, replacement);
+            writeDelay(second, secondWidth, total - replacement);
+            nextPair = following;
+        }
+        for (int p : notes) {
+            Instruction ins = instructions.get(p);
+            if (!ins.large || (at(p) & 0xc0) == 0x40 || random.nextInt(100) >= intensity) continue;
+            int gate = p + ins.width - 1;
+            int replacement = random.nextInt(255);
+            if (replacement >= at(gate)) replacement++;
+            data[gate] = (byte) replacement;
+        }
+    }
+
+    private boolean explicitNote(int offset, boolean large) {
+        Instruction ins = instructions.get(offset);
+        return ins != null && ins.script == 2 && ins.large == large && hasNoteDelay(at(offset), large);
+    }
+
+    private static boolean hasNoteDelay(int op, boolean large) {
+        return op < 0x40 || large && op < 0x80;
+    }
+
+    private Remix remix() {
+        var jumps = new HashMap<Integer, Jump>();
+        var destinations = new ArrayList<Integer>();
+        var phrase = new ArrayList<Beat>();
+        int previousEnd = -1, tick = 0, lastDelay = 0;
+        boolean large = false;
+        for (var entry : instructions.entrySet()) {
+            int offset = entry.getKey(), op = at(offset);
+            Instruction ins = entry.getValue();
+            boolean timed = ins.script == 2 && op <= 0xc0;
+            if (!timed || offset != previousEnd || entries.contains(offset) || ins.large != large) {
+                planPhrase(phrase, jumps, destinations);
+                phrase.clear();
+                tick = lastDelay = 0;
+            }
+            previousEnd = offset + ins.width;
+            large = ins.large;
+            if (!timed) continue;
+            int format = op & 0xc0;
+            boolean explicit = hasNoteDelay(op, large);
+            phrase.add(new Beat(offset, tick, explicit));
+            if (explicit || op == 0xc0) {
+                int delay = delayAt(offset);
+                tick += delay;
+                if (explicit) lastDelay = delay;
+            } else if (format == 0x80) tick += lastDelay;
+        }
+        planPhrase(phrase, jumps, destinations);
+        return new Remix(data, Map.copyOf(jumps), List.copyOf(destinations), true);
+    }
+
+    private void planPhrase(List<Beat> phrase, Map<Integer, Jump> jumps, List<Integer> destinations) {
+        // Only skip notes and rests within one uninterrupted layer phrase. A destination
+        // with explicit timing initializes the delay reused by any following short notes.
+        int split = phrase.size() / 2;
+        if (split < 4) return;
+        int first = destinations.size();
+        for (int i = split; i < phrase.size(); i++) {
+            Beat beat = phrase.get(i);
+            if (beat.explicit && delayAt(beat.offset) != 0) destinations.add(beat.offset);
+        }
+        int earliest = first;
+        int destIndex = split;
+        for (int i = 1; i < split; i++) {
+            Beat source = phrase.get(i), current = phrase.get(i - 1);
+            if (at(current.offset) >= 0xc0) continue;
+            while (destIndex < phrase.size()) {
+                Beat dest = phrase.get(destIndex);
+                if (dest.tick - source.tick >= 96 && dest.offset - source.offset >= 24) break;
+                if (earliest < destinations.size() && dest.offset == destinations.get(earliest)) earliest++;
+                destIndex++;
+            }
+            if (earliest == destinations.size()) break;
+            jumps.put(source.offset, new Jump(at(current.offset), instructions.get(current.offset).large,
+                    earliest, destinations.size()));
+        }
+    }
+
+    private int delayAt(int offset) {
+        return variable(offset + 1) == 1 ? at(offset + 1) : word(offset + 1) & 0x7fff;
+    }
+
+    private void writeDelay(int offset, int width, int delay) {
+        data[offset + 1] = (byte) (width == 1 ? delay : 0x80 | delay >>> 8);
+        if (width == 2) data[offset + 2] = (byte) delay;
     }
 
     private void readSetup() {
@@ -113,7 +243,10 @@ public final class Sm64M64Corruption {
                 } else if (op == 0xf8 || op == 0xfc) {
                     if ((stack >>> 48) != 0 || next >= 65535) { valid = false; break; }
                     stack = (stack << 16) | (next + 1);
-                    if (op == 0xfc) next = word(p + 1);
+                    if (op == 0xfc) {
+                        entries.add(next);
+                        next = word(p + 1);
+                    }
                 } else if (op == 0xf5 || op == 0xf9 || op == 0xfa) {
                     int target = word(p + 1); entries.add(target);
                     pending.push(new Cursor(target, stack, large));
@@ -184,12 +317,11 @@ public final class Sm64M64Corruption {
                 for (int i = 0; i < instruction.width; i++) {
                     byte value = data[p + i]; data[p + i] = data[next + i]; data[next + i] = value;
                 }
-            } else if (mode == Mode.DURATION && (format == 0 || instruction.large && format == 0x40)) {
+            } else if (mode == Mode.DURATION && hasNoteDelay(at(p), instruction.large)) {
                 int width = variable(p + 1);
-                int value = width == 1 ? at(p + 1) : word(p + 1) & 0x7fff;
+                int value = delayAt(p);
                 int replacement = Math.clamp(Math.round(value * (0.5 + random.nextDouble())), width == 1 ? 1 : 128, width == 1 ? 127 : 32767);
-                data[p + 1] = (byte) (width == 1 ? replacement : 0x80 | replacement >>> 8);
-                if (width == 2) data[p + 2] = (byte) replacement;
+                writeDelay(p, width, replacement);
             } else if ((mode == Mode.SHORT_NOTES || mode == Mode.NOTE_LENGTH) && instruction.large && format != 0x40) {
                 // Gate time removes a fraction of a note, without changing the sequencer clock.
                 data[p + instruction.width - 1] = (byte) (mode == Mode.SHORT_NOTES ? 220 + random.nextInt(35) : random.nextInt(255));

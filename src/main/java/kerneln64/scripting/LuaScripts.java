@@ -113,8 +113,38 @@ public final class LuaScripts {
             throw new IllegalStateException("the active emulation session changed");
     }
 
-    public static BooleanSupplier prepareBoot(Cpu cpu, String romHash) {
-        List<Script> scripts = LuaBootScripts.prepare(romHash);
+    /** Capture the preset before the old CPU ends its Lua sessions. */
+    public static Script captureDisplayListSeverity(Cpu cpu, String romHash) {
+        for (Session session : active) {
+            if (session.cpu == cpu && !session.stopRequested && displayListSeverity(session.definition))
+                return session.definition;
+        }
+        for (LuaBootScripts.Entry entry : LuaBootScripts.entries(romHash)) {
+            if (!severityName(entry.name()) && !severityName(entry.modEntry())) continue;
+            try { return entry.load(); }
+            catch (IOException | RuntimeException error) { log("Lua boot: " + entry.name() + ": " + error.getMessage()); }
+        }
+        return null;
+    }
+
+    private static boolean displayListSeverity(Script script) {
+        if (script.folder() != null) return severityName(script.folder().entryName());
+        if (script.sourceFile() != null) return severityName(script.sourceFile().getFileName().toString());
+        return severityName(script.name());
+    }
+
+    private static boolean severityName(String path) {
+        if (path == null) return false;
+        int separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        return "sm64-display-list-severity.lua".equalsIgnoreCase(path.substring(separator + 1));
+    }
+
+    public static BooleanSupplier prepareBoot(Cpu cpu, String romHash, Script resumedSeverity) {
+        List<Script> scripts = new ArrayList<>(LuaBootScripts.prepare(romHash));
+        if (resumedSeverity != null) {
+            scripts.removeIf(script -> script.id().equals(resumedSeverity.id()) || displayListSeverity(script));
+            scripts.add(resumedSeverity);
+        }
         if (scripts.isEmpty()) return null;
         long epoch = stopEpoch.get();
         long bootRestoreVersion = restoreVersion;

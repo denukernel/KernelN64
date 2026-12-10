@@ -189,7 +189,7 @@ final class TimeCorruptionVmdScan {
     }
 
     private static boolean supported() {
-        return TimeCorruption.supportsSm64(Main.currentRomHash)
+        return TimeCorruption.supportsSm64(TimeCorruption.activeRecipeHash())
                 && Main.mem != null && Main.mem.RDRAM != null && Main.mem.rom != null;
     }
 

@@ -33,6 +33,23 @@ public final class CorruptorHooks {
 
     private static final int SM64_PLAY_SOUND_PC = 0x8031eb00;
     private static final int SM64_PLAY_SOUND_ENTRY = 0x3c068033;
+    private static final int SM64_SOUND_PITCH_RETURN = 0x8031fbe4;
+    private static final int SM64_SOUND_PITCH_ADD = 0x46104000;
+    private static final int[] SOUND_BENDS = {-12, -9, -7, 7, 9, 12};
+    private static final int SFX_PLAYER = 0x222898;
+    private static final int CHANNEL_POOL = 0x2229d8;
+    // Distinct looping entries in the US sound-player channel 4 and 6 dispatch tables.
+    // Peach's twinkle and its alias are source-only and omitted from both lists.
+    private static final int[] ENVIRONMENT_LOOPS = {0x00, 0x03, 0x05, 0x06, 0x09, 0x0b, 0x0e, 0x0f, 0x10, 0x16};
+    private static final int[] AIR_LOOPS = {0x02, 0x03, 0x04, 0x08, 0x09, 0x10};
+    private enum SoundGroup {
+        BIRDS(Mode.SM64_BIRD_PITCH, Mode.SM64_BIRD_SWAP),
+        AMBIENT(Mode.SM64_AMBIENT_PITCH, Mode.SM64_AMBIENT_SWAP);
+
+        final Mode pitch;
+        final Mode swap;
+        SoundGroup(Mode pitch, Mode swap) { this.pitch = pitch; this.swap = swap; }
+    }
     private static final int CANNON_OPEN = 0x30478081;
     // SOUND_GENERAL_BOING3 with discrete playback, normal priority and fixed pitch.
     private static final int GENERAL_BOING3 = 0x38728081;
@@ -77,6 +94,7 @@ public final class CorruptorHooks {
         if (pc == SM64_PLAY_SOUND_PC && instruction == SM64_PLAY_SOUND_ENTRY) {
             cpu.GPR[4] = marioSound((int) cpu.GPR[4], (int) cpu.GPR[5], ram);
         }
+        if (pc == SM64_SOUND_PITCH_RETURN && instruction == SM64_SOUND_PITCH_ADD) affectSoundPlayback(cpu, ram);
         Sm64Hook hook = switch (pc) {
             case 0x8027e130 -> instruction == 0x27bdffc8 ? Sm64Hook.SCENE_BEGIN : null;
             case 0x8027d8fc -> instruction == 0x3c0e8034 ? Sm64Hook.OBJECT_POSE : null;
@@ -145,6 +163,8 @@ public final class CorruptorHooks {
         Effect boing = effects.get(Mode.MARIO_BOING);
         Effect cannon = effects.get(Mode.MARIO_CANNON);
         if ((sequencer == null && shuffle == null && boing == null && cannon == null) || !hasStockUsLayout(ram)) return sound;
+        SoundGroup group = soundGroup(sound);
+        if (group != null && (effects.containsKey(group.pitch) || effects.containsKey(group.swap))) return sound;
         if (sequencer != null) {
             int replacement = Sm64SequencerEvents.sound(sound, ram, sequencer);
             if (replacement != sound) return replacement;
@@ -165,6 +185,79 @@ public final class CorruptorHooks {
         int mario = ram.getInt(0x33b1f8);
         if ((mario & 0xe0000000) == 0x80000000 && position == mario + 0x54) return replacement;
         return sound;
+    }
+
+    private static SoundGroup soundGroup(int sound) {
+        return switch (sound & 0xf0ff0000) {
+            case 0x30690000, 0x50510000, 0x80500000, 0x90520000 -> SoundGroup.BIRDS;
+            // Wind and blow fire share an ID. The original requests distinguish them by priority.
+            case 0x60040000 -> (sound & 0xff00) == 0x4000 ? SoundGroup.AMBIENT : null;
+            case 0x40190000, 0x600b0000 -> SoundGroup.AMBIENT; // Peach's twinkle in the two channel tables.
+            case 0x40000000, 0x40010000, 0x40030000, 0x40040000, 0x40050000, 0x40060000,
+                 0x40090000, 0x400b0000, 0x400e0000, 0x400f0000, 0x40100000, 0x40160000,
+                 0x60090000, 0x60100000 -> SoundGroup.AMBIENT;
+            default -> null;
+        };
+    }
+
+    private static void affectSoundPlayback(Cpu cpu, ByteBuffer ram) {
+        // get_sound_freq_scale keeps the packed sound in v1 and returns f8 + 1 in the delay slot.
+        int sound = (int) cpu.GPR[3];
+        SoundGroup group = soundGroup(sound);
+        if (group == null) return;
+        Map<Mode, Effect> effects = Corruptor.activeEffects();
+        Effect pitch = effects.get(group.pitch), swap = effects.get(group.swap);
+        int bank = sound >>> 28;
+        if ((pitch == null && swap == null) || bank != ((int) cpu.GPR[4] & 0xff) || !hasStockUsLayout(ram)
+                || ram.limit() < 0x31fbe8 || ram.getInt(0x31fb58) != 0x8c430014
+                || ram.getInt(0x31fbe0) != 0x03e00008) return;
+        if (swap != null) swapSoundPlayback(ram, sound, bank, group, swap);
+        if (pitch != null && cpu.cop1.FPR[16].getF(16) == 1.0f) bendSoundPitch(cpu, sound, pitch);
+    }
+
+    private static void bendSoundPitch(Cpu cpu, int sound, Effect effect) {
+        var pitchOffset = cpu.cop1.FPR[8];
+        float original = pitchOffset.getF(8) + 1.0f;
+        if (!(original > 0 && original < 4)) return;
+        int index = Integer.remainderUnsigned(effect.roll(sound & 0xf0ff0000), SOUND_BENDS.length);
+        double semitones = SOUND_BENDS[index] * effect.strength() / 100.0;
+        float changed = (float) Math.min(3.0, original * Math.pow(2.0, semitones / 12.0));
+        pitchOffset.setF(8, changed - 1.0f);
+    }
+
+    private static void swapSoundPlayback(ByteBuffer ram, int sound, int bank, SoundGroup group, Effect effect) {
+        if ((sound & 0xf) != 2 || ram.getInt(0x31ff2c) != 0xa1f50058 || ram.getInt(0x31ff40) != 0xa3380054) return;
+        int key = sound & 0xf0ff0000;
+        if (!effect.includes(effect.roll(key))) return;
+
+        int channel = ram.getInt(SFX_PLAYER + 0x2c + bank * 4) - 0x80000000;
+        int slot = channel - CHANNEL_POOL;
+        if (slot < 0 || slot >= 32 * 0xc0 || slot % 0xc0 != 0
+                || ram.getInt(channel + 0x40) != 0x80000000 + SFX_PLAYER || (ram.get(channel) & 0x80) == 0) return;
+        int original = (sound >>> 16) & 0xff;
+        int state = ram.get(channel + 0x54);
+        // Only substitute the current sound, and leave queued stops and other starts alone.
+        if (Byte.toUnsignedInt(ram.get(channel + 0x58)) != original || (state != -1 && state != 1)) return;
+
+        int choice = effect.roll(key ^ 0x5063a202);
+        int replacement = group == SoundGroup.BIRDS ? Sm64SoundCatalog.alternateOneShotId(bank, original, choice)
+                : alternateLoop(bank, original, choice);
+        if (replacement == original) return;
+        // Keep the original pending sound and its identity in the game scheduler.
+        ram.put(channel + 0x58, (byte) replacement);
+        ram.put(channel + 0x54, (byte) 1);
+    }
+
+    private static int alternateLoop(int bank, int original, int choice) {
+        int[] candidates = bank == 4 ? ENVIRONMENT_LOOPS : AIR_LOOPS;
+        int equivalent = bank == 4 ? switch (original) {
+            case 0x01 -> 0x00; // Same waterfall dispatch entry.
+            case 0x04 -> 0x03; // Same droning dispatch entry.
+            default -> original;
+        } : original;
+        int index = Integer.remainderUnsigned(choice, candidates.length);
+        if (candidates[index] == equivalent) index = (index + 1) % candidates.length;
+        return candidates[index];
     }
 
     public static void squeezePerspective(float[][] matrix, int address) {

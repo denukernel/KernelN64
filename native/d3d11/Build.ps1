@@ -1,4 +1,4 @@
-param([string]$Jdk = $env:JAVA_HOME)
+param([string]$Jdk = $env:JAVA_HOME, [switch]$Recorder)
 $ErrorActionPreference='Stop'
 if (-not $Jdk -or -not (Test-Path -LiteralPath (Join-Path $Jdk 'include/jni.h'))) {
     throw 'Set JAVA_HOME to a JDK 21+ installation, or pass -Jdk <JDK directory>.'
@@ -27,3 +27,20 @@ $arguments=@('/nologo','/LD','/MT','/O2','/EHsc','/std:c++17')+@($includes|ForEa
 & "$compilerVersion/bin/Hostx64/x64/cl.exe" @arguments
 if($LASTEXITCODE -ne 0){throw 'Direct3D 11 native build failed'}
 Write-Output "Built: $output"
+if ($Recorder) {
+    $recorderName = 'KernelN64Recorder'
+    $recorderOutput = Join-Path $root "KernelN64winportable/$recorderName.dll"
+    foreach ($extension in @('lib', 'exp')) {
+        $artifact = Join-Path $build "$recorderName.$extension"
+        if (Test-Path -LiteralPath $artifact) { Remove-Item -LiteralPath $artifact -Force }
+    }
+    $recorderSource = Join-Path $root 'native/recorder/recorder.cpp'
+    $arguments = @('/nologo','/LD','/MT','/O2','/EHsc','/std:c++17') +
+        @($includes | ForEach-Object { "/I$_" }) +
+        @($recorderSource,"/Fo$build/recorder.obj",'/link',"/OUT:$recorderOutput","/IMPLIB:$build/$recorderName.lib") +
+        @($libraries | ForEach-Object { "/LIBPATH:$_" }) +
+        @('mfplat.lib','mfreadwrite.lib','mfuuid.lib','ole32.lib')
+    & "$compilerVersion/bin/Hostx64/x64/cl.exe" @arguments
+    if ($LASTEXITCODE -ne 0) { throw 'MP4 recorder native build failed' }
+    Write-Output "Built: $recorderOutput"
+}

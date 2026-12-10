@@ -61,6 +61,10 @@ this gives the game time to load code into ram before startup scripts inspect it
 boot entries run in the order they were enabled each time this exact rom boots,
 including after **restart** and after reopening the emulator.
 
+When **ROM mode** applies a corruption, `sm64-display-list-severity.lua`
+starts on the new guest if it was running or registered to run on boot for
+the previous image. A running copy keeps its current script text and settings.
+
 the boot list saves the editor text at the time you enable the option. choose
 **update boot copy** to save later edits. for a mod, each boot reloads helpers
 and assets from its original folder. the entry script uses the saved editor
@@ -343,6 +347,11 @@ the current guest. `emu.getregister("pc")` also accepts `hi`, `lo` and `r0` thro
 `r31`, returning their low 32 bits as unsigned numbers. `emu.pause()` pauses the
 game; use f2 or run a script calling `emu.resume()` to continue. `emu.stop()` ends
 only the calling script. scripts can be started while emulation is paused.
+
+`emu.rombasehash()` reports the sha-256 of the original decoded rom before
+kernel time corruptor applies temporary rom mode changes. use it for scripts
+that support asset changes and verify the guest instructions or data they use.
+`emu.romhash()` identifies the active image and is suitable for exact image checks.
 
 `emu.set_frame_interpolation(true|false|nil)` controls motion interpolation
 in the kernel64gl renderer and returns whether the selected graphics plugin

@@ -3,6 +3,8 @@ package kerneln64.corruptor;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import kerneln64.Main;
+import kerneln64.ui.RomLifecycle;
 
 /** One deterministic recipe for both the live preview and the exported script. */
 public record TimeCorruption(String romHash, int seed, int intensity, Set<Effect> effects, int version,
@@ -19,7 +21,9 @@ public record TimeCorruption(String romHash, int seed, int intensity, Set<Effect
     public static final int SOUND_EVENTS_VERSION = 14;
     public static final int UNCANNY_AUDIO_VERSION = 15;
     public static final int AUDIO_DRIVER_VERSION = 16;
-    public static final int CURRENT_VERSION = AUDIO_DRIVER_VERSION;
+    public static final int AMBIENT_AUDIO_VERSION = 17;
+    public static final int AMBIENT_SWAP_VERSION = 18;
+    public static final int CURRENT_VERSION = AMBIENT_SWAP_VERSION;
 
     public enum AsmDomain {
         ALL("All Three"), PART_1("Part 1 · Goddard"), PART_2("Part 2 · Game"), PART_3("Part 3 · Engine");
@@ -71,13 +75,23 @@ public record TimeCorruption(String romHash, int seed, int intensity, Set<Effect
     public enum Effect {
         GODDARD("Goddard mesh"), MUSIC("Music"), TEXT("Dialog and letters"), TEXTURES("Texture shuffle"),
         SFX("Sound effects"), ASM("ASM (RDRAM instructions)"), LOGIC("Movement logic"),
-        SOUND_SEQUENCER("Sound Sequencer");
+        SOUND_SEQUENCER("Sound Sequencer"), BIRDS("bird sounds"), AMBIENT("ambient sounds"),
+        BIRD_SWAP("swap bird sounds"), AMBIENT_SWAP("swap ambient sounds");
 
         public final String label;
 
         Effect(String label) { this.label = label; }
 
         public boolean needsSm64() { return this != TEXTURES; }
+
+        private int firstVersion() {
+            return switch (this) {
+                case SOUND_SEQUENCER -> SOUND_SEQUENCER_VERSION;
+                case BIRDS, AMBIENT -> AMBIENT_AUDIO_VERSION;
+                case BIRD_SWAP, AMBIENT_SWAP -> AMBIENT_SWAP_VERSION;
+                default -> 1;
+            };
+        }
     }
 
     public TimeCorruption(String romHash, int seed, int intensity, Set<Effect> effects) {
@@ -114,6 +128,8 @@ public record TimeCorruption(String romHash, int seed, int intensity, Set<Effect
         if (version < SOUND_SEQUENCER_VERSION && effects.contains(Effect.SOUND_SEQUENCER)
                 || soundMode != SoundMode.NOTE_SCRAMBLE && !effects.contains(Effect.SOUND_SEQUENCER))
             throw new IllegalArgumentException("Choose Sound Sequencer to use a sound mode.");
+        if (effects.stream().anyMatch(effect -> version < effect.firstVersion()))
+            throw new IllegalArgumentException("The selected effects require a newer recipe version.");
         if (!supportsSm64(romHash) && effects.stream().anyMatch(effect ->
                 effect.needsSm64() && (version != 1 || effect != Effect.TEXT)
                 && (version < AUDIO_DRIVER_VERSION || effect != Effect.SOUND_SEQUENCER)))
@@ -121,6 +137,11 @@ public record TimeCorruption(String romHash, int seed, int intensity, Set<Effect
     }
 
     public static boolean supportsSm64(String romHash) { return SM64_US_EXTENDED.equals(romHash); }
+
+    public static String activeRecipeHash() {
+        String original = RomLifecycle.originalRomHash();
+        return original == null ? Main.currentRomHash : original;
+    }
 
     public boolean needsOpenGl() { return effects.contains(Effect.TEXTURES) || version == 1 && effects.contains(Effect.TEXT); }
 
@@ -132,11 +153,13 @@ public record TimeCorruption(String romHash, int seed, int intensity, Set<Effect
                 local seed = """).append(' ').append(seed).append("\nlocal intensity = ").append(intensity)
                 .append("\nlocal effects = {\n");
         for (Effect effect : Effect.values()) {
-            if (effect == Effect.SOUND_SEQUENCER && version < SOUND_SEQUENCER_VERSION) continue;
+            if (version < effect.firstVersion()) continue;
             source.append("    ").append(effect.name().toLowerCase(Locale.ROOT)).append(" = ")
                     .append(effects.contains(effect)).append(",\n");
         }
         source.append("}\nlocal rom_hash = \"").append(romHash).append("\"\n");
+        source.append("assert(emu.romhash() == rom_hash or (emu.rombasehash and emu.rombasehash() == rom_hash), "
+                + "\"this corruption belongs to a different rom\")\n");
         if (version >= VMD_VERSION) source.append("-- asm domain: 0 = all, 1 = goddard, 2 = game, 3 = engine\n")
                 .append("local asm_domain = ").append(asmDomain.ordinal()).append('\n');
         if (version >= ASM_MODE_VERSION) source.append("local asm_nop = ").append(asmMode == AsmMode.NOP).append('\n');
@@ -147,7 +170,6 @@ public record TimeCorruption(String romHash, int seed, int intensity, Set<Effect
 
     private static final String LEGACY_LUA = """
 
-            assert(emu.romhash() == rom_hash, "this corruption belongs to a different rom")
             assert(seed == math.floor(seed) and seed >= -2147483648 and seed <= 2147483647,
                 "seed must fit a signed 32-bit integer")
             assert(intensity == math.floor(intensity) and intensity >= 1 and intensity <= 100,

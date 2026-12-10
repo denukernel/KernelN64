@@ -1,46 +1,70 @@
 package kerneln64.ui;
 
 import java.awt.*;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.*;
 import java.util.concurrent.*;
 import javax.swing.*;
 import kerneln64.Main;
 import kerneln64.cpu.Cpu;
 import kerneln64.corruptor.Sm64DataCorruption;
+import kerneln64.corruptor.Sm64InstrumentCorruption;
 import kerneln64.corruptor.Sm64M64Corruption;
+import kerneln64.corruptor.TimeCorruption;
+import kerneln64.ui.TimeCorruptorDialog.Preview;
 
-/** ROM/RDRAM asset controls independent of savestate-based Lua recipes. */
+/** ROM asset controls and restart coordination. */
 final class TimeCorruptorDataPanel extends JPanel {
-    private final JComboBox<String> target = new JComboBox<>(new String[] {"rdram", "rom (24 mb extended)"});
+    private record RestartResult(String message, Preview resumed) {}
     private final JComboBox<Sm64DataCorruption.Graphics> graphics = new JComboBox<>(Sm64DataCorruption.Graphics.values());
-    private final JComboBox<Sm64M64Corruption.Mode> music = new JComboBox<>(Sm64M64Corruption.Mode.values());
+    private final EnumMap<Sm64M64Corruption.Mode, JCheckBox> music = new EnumMap<>(Sm64M64Corruption.Mode.class);
+    private final JComboBox<Sm64InstrumentCorruption.Mode> instruments = new JComboBox<>(Sm64InstrumentCorruption.Mode.values());
+    private final JComboBox<Sm64InstrumentCorruption.Instrument> replacement = new JComboBox<>();
+    private final JLabel replacementLabel = new JLabel("replacement instrument");
     private final JCheckBox all = new JCheckBox("all music sequences", true);
     private final JList<String> sequences = new JList<>();
-    private final JLabel status = new JLabel("rdram updates loaded assets; rom applies changes and restarts.");
-    private final JButton apply = new JButton("apply data corruption");
+    private final JLabel status = new JLabel("apply and restart requires the supported 24 mb extended rom.");
+    private final JButton apply = new JButton("apply and restart");
     private final JButton original = new JButton("go back to original");
     private final JSpinner seed;
     private final JSpinner intensity;
     private final JCheckBox lockSeed;
-    private final Runnable refreshParent;
+    private final TimeCorruptorDialog parent;
     private Cpu changedCpu;
-    private boolean romChanged, busy;
-    private volatile Sm64DataCorruption activeData;
+    private boolean busy;
     private final JSpinner dataSeed;
     private final JSpinner dataIntensity;
 
-    TimeCorruptorDataPanel(JSpinner seed, JSpinner intensity, JCheckBox lockSeed, Runnable refreshParent) {
+    TimeCorruptorDataPanel(JSpinner seed, JSpinner intensity, JCheckBox lockSeed, TimeCorruptorDialog parent) {
         super(new BorderLayout(8, 8));
-        this.seed = seed; this.intensity = intensity; this.lockSeed = lockSeed; this.refreshParent = refreshParent;
+        this.seed = seed; this.intensity = intensity; this.lockSeed = lockSeed; this.parent = parent;
         dataSeed = new JSpinner(seed.getModel()); dataIntensity = new JSpinner(intensity.getModel());
         JCheckBox useSeed = new JCheckBox("use this seed"); useSeed.setModel(lockSeed.getModel());
         JPanel fields = new JPanel(new GridLayout(0, 2, 6, 8));
-        fields.add(new JLabel("memory mode")); fields.add(target);
         fields.add(new JLabel("fast3d randomizer")); fields.add(graphics);
-        fields.add(new JLabel("m64 corruptor")); fields.add(music);
         fields.add(new JLabel("seed")); fields.add(TimeCorruptorLayout.toolbar(dataSeed, useSeed));
         fields.add(new JLabel("intensity (%)")); fields.add(dataIntensity);
-        add(fields, BorderLayout.NORTH);
+        fields.add(new JLabel("instrument randomizer")); fields.add(instruments);
+        fields.add(replacementLabel); fields.add(replacement);
+        instruments.setToolTipText("Use the selected music sequences and intensity to shuffle or replace instrument slots.");
+        replacement.setMaximumRowCount(14);
+        instruments.addActionListener(event -> refreshReplacement());
+        refreshReplacement();
+        JPanel musicEffects = new JPanel(new GridLayout(0, 3, 8, 2));
+        musicEffects.setBorder(BorderFactory.createTitledBorder("m64 effects"));
+        for (var mode : Sm64M64Corruption.Mode.values()) {
+            if (mode == Sm64M64Corruption.Mode.OFF) continue;
+            JCheckBox check = new JCheckBox(mode.toString());
+            if (mode == Sm64M64Corruption.Mode.FULL_REMIX)
+                check.setToolTipText("scatter note pitches, start times and lengths, and jump ahead in eligible phrases at the original tempo");
+            music.put(mode, check);
+            musicEffects.add(check);
+        }
+        JPanel options = new JPanel(new BorderLayout(0, 8));
+        options.add(fields, BorderLayout.NORTH);
+        options.add(musicEffects, BorderLayout.SOUTH);
+        add(options, BorderLayout.NORTH);
         String[] names = {"end level", "title", "bob-omb battlefield", "inside castle", "dire dire docks", "lethal lava land",
                 "bowser battle", "snow mountain", "slide", "haunted house", "piranha plant", "hazy maze cave",
                 "star select", "wing cap", "metal cap", "bowser message", "bowser course", "high score", "merry-go-round",
@@ -62,14 +86,9 @@ final class TimeCorruptorDataPanel extends JPanel {
         footer.add(TimeCorruptorLayout.toolbar(apply, original), BorderLayout.NORTH);
         footer.add(status, BorderLayout.SOUTH);
         add(footer, BorderLayout.SOUTH);
-        graphics.setToolTipText("rainbow disables lighting; faceless mario flattens texture coordinates; other modes edit vertex and triangle data.");
-        music.setToolTipText("duration changes timing; position moves adjacent matching note events; note length and short notes change gate time.");
+        graphics.setToolTipText("faceless mario flattens vertex uvs. tiny texture scale shrinks texture lookup through fast3d texture commands.");
         apply.addActionListener(event -> apply());
         original.addActionListener(event -> restore());
-        javax.swing.Timer updates = new javax.swing.Timer(500, event -> {
-            if (!busy && activeData != null && changedCpu == Main.cpu && !romChanged) status.setText(activeData.liveReport());
-        });
-        addHierarchyListener(event -> { if (isShowing()) updates.start(); else updates.stop(); });
     }
 
     private void apply() {
@@ -80,28 +99,39 @@ final class TimeCorruptorDataPanel extends JPanel {
             Set<Integer> selected = new TreeSet<>();
             if (all.isSelected()) for (int id = 1; id <= 34; id++) selected.add(id);
             else for (int index : sequences.getSelectedIndices()) selected.add(index + 1);
+            var modes = EnumSet.noneOf(Sm64M64Corruption.Mode.class);
+            music.forEach((mode, check) -> { if (check.isSelected()) modes.add(mode); });
+            var instrumentMode = instruments.getItemAt(instruments.getSelectedIndex());
+            if ((!modes.isEmpty() || instrumentMode != Sm64InstrumentCorruption.Mode.OFF) && selected.isEmpty())
+                throw new IllegalArgumentException("Select at least one music sequence.");
             var settings = new Sm64DataCorruption.Settings((Sm64DataCorruption.Graphics) graphics.getSelectedItem(),
-                    (Sm64M64Corruption.Mode) music.getSelectedItem(), selected, chosenSeed, (Integer) intensity.getValue());
-            boolean rom = target.getSelectedIndex() == 1;
+                    modes, selected, chosenSeed, (Integer) intensity.getValue(), instrumentMode,
+                    (Sm64InstrumentCorruption.Instrument) replacement.getSelectedItem());
             Cpu expected = Main.cpu;
+            Preview preview = parent.previewForRestart(expected);
             work(() -> {
                 synchronized (Main.class) {
                     verify(expected, true);
                     byte[] clean = RomLifecycle.originalRomImage();
                     var corruption = new Sm64DataCorruption(clean, settings);
-                    if (rom) {
-                        RomLifecycle.restartCorruptedRom(expected, corruption.romImage(clean));
-                        Cpu restarted = Main.cpu;
-                        restarted.submitCommand(() -> corruption.startRomRendering(restarted)).get();
+                    byte[] image = corruption.romImage(clean);
+                    boolean carryPreview = preview != null && parent.previewIsActive(preview);
+                    boolean freshAudio = corruption.instrumentSlotsChanged() > 0 || Sm64DataCorruption.activeInstrumentBanksChanged();
+                    var previousRom = carryPreview ? Sm64DataCorruption.captureRestartSource(expected) : null;
+                    RomLifecycle.restartCorruptedRom(expected, image);
+                    Cpu restarted = Main.cpu;
+                    changedCpu = restarted;
+                    restarted.submitCommand(() -> corruption.startRomEffects(restarted)).get();
+                    String result = "rom restarted with " + corruption.changedBytes() + " bytes changed";
+                    if (corruption.remixedSequenceCount() > 0) {
+                        result += "; full remix on " + corruption.remixedSequenceCount() + " sequences (section jumps on "
+                                + corruption.sectionJumpSequenceCount() + ")";
                     }
-                    else {
-                        if (romChanged && changedCpu == expected) throw new IllegalStateException("Go back to original before switching to rdram.");
-                        Future<?> task = expected.submitCommand(() -> corruption.start(expected));
-                        task.get();
+                    if (corruption.instrumentSlotsChanged() > 0) {
+                        result += "; " + corruption.instrumentSlotsChanged() + " instrument slots changed across "
+                                + corruption.instrumentSequencesChanged() + " sequences";
                     }
-                    changedCpu = Main.cpu; romChanged = rom;
-                    activeData = rom ? null : corruption;
-                    return corruption.changedBytes() + " bytes prepared; " + (rom ? "rom restarted." : "rdram applies when matching assets load.");
+                    return resumePreview(result + ".", carryPreview ? preview : null, previousRom, freshAudio);
                 }
             });
         } catch (Exception error) { fail(error); }
@@ -109,16 +139,35 @@ final class TimeCorruptorDataPanel extends JPanel {
 
     private void restore() {
         Cpu expected = Main.cpu;
+        Preview preview = parent.previewForRestart(expected);
         work(() -> {
             synchronized (Main.class) {
                 verify(expected, false);
                 if (changedCpu != expected) throw new IllegalStateException("This corruption session has ended.");
-                if (romChanged || !expected.running) RomLifecycle.restartCorruptedRom(expected, RomLifecycle.originalRomImage());
-                else expected.submitCommand(() -> Sm64DataCorruption.stop(expected)).get();
-                changedCpu = null; romChanged = false; activeData = null;
-                return "original data restored.";
+                boolean carryPreview = preview != null && parent.previewIsActive(preview);
+                boolean freshAudio = Sm64DataCorruption.activeInstrumentBanksChanged();
+                var previousRom = carryPreview ? Sm64DataCorruption.captureRestartSource(expected) : null;
+                RomLifecycle.restoreOriginalRom(expected);
+                changedCpu = null;
+                return resumePreview("original rom restored.", carryPreview ? preview : null, previousRom, freshAudio);
             }
         });
+    }
+
+    private RestartResult resumePreview(String message, Preview preview, Sm64DataCorruption.RestartSource previousRom,
+                                        boolean freshAudio)
+            throws IOException {
+        if (preview == null) return new RestartResult(message, null);
+        if (freshAudio) return new RestartResult(message + " rdram preview ended for the audio bank restart.", null);
+        try {
+            return new RestartResult(message + " rdram preview resumed.",
+                    parent.resumeAfterRomRestart(Main.cpu, preview, previousRom));
+        } catch (Exception error) {
+            Throwable cause = error;
+            while ((cause instanceof ExecutionException || cause instanceof UncheckedIOException)
+                    && cause.getCause() != null) cause = cause.getCause();
+            throw new IOException(message + " the rdram preview could not resume.\n" + cause.getMessage(), cause);
+        }
     }
     private static void verify(Cpu expected, boolean requireRunning) {
         if (expected == null || expected != Main.cpu || Main.currentRomFile == null || requireRunning && !expected.running)
@@ -128,21 +177,37 @@ final class TimeCorruptorDataPanel extends JPanel {
         boolean enabled = !busy && !parentBusy && Main.cpu != null && Main.cpu.running;
         apply.setEnabled(enabled);
         original.setEnabled(!busy && !parentBusy && changedCpu != null && changedCpu == Main.cpu && Main.currentRomFile != null);
-        target.setEnabled(enabled); graphics.setEnabled(enabled); music.setEnabled(enabled); all.setEnabled(enabled);
+        graphics.setEnabled(enabled); all.setEnabled(enabled);
+        boolean instrumentSupported = TimeCorruption.supportsSm64(RomLifecycle.originalRomHash());
+        instruments.setEnabled(enabled && instrumentSupported);
+        if (instrumentSupported && replacement.getItemCount() == 0 && Main.mem != null && Main.mem.rom != null) {
+            replacement.setModel(new DefaultComboBoxModel<>(
+                    Sm64InstrumentCorruption.instruments(Main.mem.rom).toArray(Sm64InstrumentCorruption.Instrument[]::new)));
+        }
+        refreshReplacement();
+        music.values().forEach(check -> check.setEnabled(enabled));
         sequences.setEnabled(enabled && !all.isSelected());
         dataSeed.setEnabled(enabled); dataIntensity.setEnabled(enabled);
     }
+    private void refreshReplacement() {
+        boolean enabled = instruments.isEnabled() && instruments.getSelectedItem() == Sm64InstrumentCorruption.Mode.REPLACE;
+        replacement.setEnabled(enabled);
+        replacementLabel.setEnabled(enabled);
+    }
     boolean busy() { return busy; }
-    private void work(Callable<String> action) {
+    private void work(Callable<RestartResult> action) {
         if (busy) return;
-        busy = true; status.setText("working..."); refreshParent.run();
+        busy = true; status.setText("working..."); parent.refresh();
         CompletableFuture.supplyAsync(() -> {
             try { return action.call(); }
             catch (Exception error) { throw new CompletionException(error); }
-        }).whenComplete((message, error) -> SwingUtilities.invokeLater(() -> {
+        }).whenComplete((result, error) -> SwingUtilities.invokeLater(() -> {
             busy = false;
-            if (error == null) status.setText(message); else fail(error);
-            refreshParent.run();
+            if (error == null) {
+                status.setText(result.message());
+                parent.showResumedPreview(result.resumed());
+            } else fail(error);
+            parent.refresh();
         }));
     }
     private void fail(Throwable error) {

@@ -26,15 +26,15 @@ final class Sm64SeverityTwo {
         bytes.putShort(0x2fe28, (short) -360);
         bytes.putShort(0x2fe68, (short) 360);
         for (int tree : new int[] {0x30f60, 0x32048, 0x32130, 0x33218}) shapeTreeQuad(bytes, tree);
-        crystalTexture(rom, bytes, 0x2c9c8, 32);
-        crystalTexture(rom, bytes, 0x2d1c8, 32);
-        crystalTexture(rom, bytes, 0x9168, 32);
+        tintedCrystalTexture(rom, bytes, 0x2c9c8, 32);
+        tintedCrystalTexture(rom, bytes, 0x2d1c8, 32);
+        tintedCrystalTexture(rom, bytes, 0x9168, 32);
         // The common door models share geometry but choose different panel and overlay tiles.
         for (int panel : new int[] {0x9d10, 0xad10, 0xbd10, 0xd510, 0xed10, 0x10510}) {
-            crystalTexture(rom, bytes, panel, 32, 64);
+            tintedCrystalTexture(rom, bytes, panel, 64);
         }
         for (int overlay : new int[] {0xcd10, 0xe510, 0xfd10, 0x11510}) {
-            crystalTexture(rom, bytes, overlay, 32);
+            tintedCrystalTexture(rom, bytes, overlay, 32);
         }
         writer.add(3, start, original, edited);
 
@@ -46,8 +46,8 @@ final class Sm64SeverityTwo {
         collapse(bytes, 0x22bb8, 4); // Body, left and right halves.
         collapse(bytes, 0x22bf8, 4);
         bytes.putLong(0x1b568, 0xfcfffffffffe793cL); // Head: SHADE, through both face variants.
-        bytes.putLong(0x1b698, 0xfcfffffffffe7339L); // Body billboard: SHADE RGB, TEXEL0 alpha.
-        for (int p = 0x1b618; p < 0x1b658; p += 16) bytes.putInt(p + 12, 0x9a5834ff);
+        tintLight(bytes, 0x1ad30, 0xa241); // Dominant brown in the open-eye head texture.
+        replaceGoombaBody(ByteBuffer.wrap(original), bytes);
         writer.add(8, start, original, edited);
 
         start = 0xa09960; // Chain Chomp actor group in segment 6.
@@ -64,6 +64,83 @@ final class Sm64SeverityTwo {
         crystalTexture(rom, bytes, 0x0800, 64);
         crystalTexture(rom, bytes, 0x1800, 64);
         writer.add(6, start, original, edited);
+    }
+
+    private static void tintLight(ByteBuffer bytes, int light, int rgb) {
+        for (int channel = 0; channel < 3; channel++) {
+            int tint = colorChannel(rgb, channel);
+            for (int copy = 0; copy < 16; copy += 4) {
+                int p = light + copy + channel;
+                bytes.put(p, (byte) ((bytes.get(p) & 255) * tint / 31));
+            }
+        }
+    }
+
+    private static void replaceGoombaBody(ByteBuffer original, ByteBuffer bytes) {
+        int mesh = 0x19530; // Reuse the former 32x32 body sprite payload.
+        int list = mesh + 13 * 16;
+        bodyVertex(original, bytes, mesh, 0, 0);
+        for (int i = 0; i < 12; i++) {
+            double angle = i * Math.PI / 6;
+            int x = 0, y = 0;
+            for (int radius = 18; radius > 0; radius--) {
+                x = (int) Math.round(radius * Math.cos(angle));
+                y = (int) Math.round(radius * Math.sin(angle));
+                if ((bodyTexel(original, x, y) & 1) != 0) break;
+            }
+            bodyVertex(original, bytes, mesh + (i + 1) * 16, x, y);
+        }
+        // Branch into a shade-only fan. The old texture load is unreachable.
+        bytes.putLong(0x1b658, 0x0601000008000000L | list);
+        bytes.putLong(0x1b698, 0xfcfffffffffe793cL);
+        bytes.putLong(0x1b6b0, bytes.getLong(0x1b6d8)); // Use the wrapper's own texture-off command.
+        bytes.putLong(list, 0x04c000d008000000L | mesh);
+        for (int i = 0; i < 12; i++) {
+            long indices = (i + 1) * 10L << 8 | ((i + 1) % 12 + 1) * 10L;
+            bytes.putLong(list + 8 + i * 8, 0xbf00000000000000L | indices);
+        }
+        bytes.putLong(list + 13 * 8, 0xb800000000000000L);
+    }
+
+    private static int bodyTexel(ByteBuffer original, int x, int y) {
+        int u = (x + 18) * 31 / 36, v = (18 - y) * 31 / 36;
+        return Short.toUnsignedInt(original.getShort(0x19530 + (v * 32 + u) * 2));
+    }
+
+    private static void bodyVertex(ByteBuffer original, ByteBuffer bytes, int offset, int x, int y) {
+        int sample = bodyTexel(original, x, y);
+        bytes.putLong(offset, 0);
+        bytes.putLong(offset + 8, 0);
+        bytes.putShort(offset, (short) x);
+        bytes.putShort(offset + 2, (short) y);
+        for (int channel = 0; channel < 3; channel++) {
+            bytes.put(offset + 12 + channel, (byte) (colorChannel(sample, channel) * 255 / 31));
+        }
+        bytes.put(offset + 15, (byte) 255);
+    }
+
+    static void shadePeach(ByteBuffer ram, int batch, int texture, float[] color) {
+        int base = ram.getInt(0x33b414);
+        if (base < 0x1000 || base > ram.limit() - 0xa210
+                || ram.getLong(base + 0x5c50) != 0xfcfffffffffe7b3dL) return;
+        int vertex = batch - base;
+        int tint = switch (texture - base) {
+            case 0x4028 -> switch (vertex) {
+                case 0x61e8, 0x6238, 0x6318, 0x6408, 0x64e8, 0x65e8, 0x66e8,
+                        0x6aa8, 0x6ba8, 0x6ca8, 0x6da8, 0x6ea8, 0x7af8, 0x7be8,
+                        0x7ec8, 0x7fb8, 0x9980, 0x9a70, 0x9b60, 0x9c60, 0x9d50 -> 0xfe2f;
+                default -> 0;
+            };
+            case 0x2a28 -> vertex == 0x4828 || vertex == 0x4928 || vertex == 0x4a18 ? 0xff41 : 0;
+            case 0x2c28 -> vertex == 0x6168 ? 0xff29 : 0;
+            case 0xa28, 0x1228, 0x1a28, 0x2228, 0x2e28, 0x3628, 0x3e28 -> switch (vertex) {
+                case 0x4aa8, 0x5fb8, 0x8298, 0x8358, 0x87e8, 0x88a8 -> 0xff29;
+                default -> 0;
+            };
+            default -> 0;
+        };
+        if (tint == 0) return;
+        for (int channel = 0; channel < 3; channel++) color[channel] *= colorChannel(tint, channel) / 31f;
     }
 
     static void editPeach(byte[] rom, AssetWriter writer) {
@@ -133,6 +210,37 @@ final class Sm64SeverityTwo {
         }
     }
 
+    private static void tintedCrystalTexture(byte[] rom, ByteBuffer bytes, int start, int height) {
+        int[] sum = new int[3];
+        int samples = 0;
+        for (int p = start; p < start + 64 * height; p += 2) {
+            int rgb = Short.toUnsignedInt(bytes.getShort(p));
+            if ((rgb & 1) == 0) continue;
+            for (int c = 0; c < 3; c++) sum[c] += colorChannel(rgb, c);
+            samples++;
+        }
+        if (samples == 0) return;
+        ByteBuffer cave = ByteBuffer.wrap(rom);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < 32; x++) {
+                int p = start + (y * 32 + x) * 2;
+                int crystal = Short.toUnsignedInt(cave.getShort(CAVE_CRYSTAL_TEXTURE + ((y & 31) * 32 + x) * 2));
+                float brightness = 0.5f + (2 * colorChannel(crystal, 0) + 3 * colorChannel(crystal, 1)
+                        + colorChannel(crystal, 2)) / 186f;
+                int rgb = bytes.getShort(p) & 1;
+                for (int c = 0; c < 3; c++) {
+                    int component = Math.min(31, Math.round(brightness * sum[c] / samples));
+                    rgb |= component << (11 - c * 5);
+                }
+                bytes.putShort(p, (short) rgb);
+            }
+        }
+    }
+
+    private static int colorChannel(int rgba16, int channel) {
+        return (rgba16 >>> (11 - channel * 5)) & 31;
+    }
+
     static void scrollWater(int tick, float motionU, float motionV, float[] uv) {
         int phase = tick & 255;
         uv[0] += motionU + phase * 0.625f;
@@ -175,9 +283,7 @@ final class Sm64SeverityTwo {
 
     static boolean crystalBatch(ByteBuffer ram, int batch) {
         int group3 = ram.getInt(0x33b40c);
-        int sign = batch - group3;
-        boolean commonCrystal = group3 >= 0x1000 && switch (sign) {
-            case 0x2c958, 0x2dac0, 0x2dbc0, 0x2dc00, 0x9028, 0x9128 -> true;
+        boolean commonCrystal = group3 >= 0x1000 && switch (batch - group3) {
             case 0x13910, 0x13a10, 0x13a90, 0x13b50, 0x13f20, 0x13fa0,
                     0x14558, 0x14658, 0x146d8, 0x147c8, 0x14df0, 0x14e70 -> true;
             default -> false;
@@ -186,7 +292,15 @@ final class Sm64SeverityTwo {
         int glasses = batch - group6;
         // The textured eye list calls only 0x4AE8. The adjacent batches are body/hand geometry.
         boolean eyeBatch = cameraman(ram, group6) && glasses == 0x4ae8;
-        return commonCrystal || eyeBatch;
+        return commonCrystal || eyeBatch || preservesCrystalShade(ram, batch);
+    }
+
+    static boolean preservesCrystalShade(ByteBuffer ram, int batch) {
+        int group3 = ram.getInt(0x33b40c);
+        return group3 >= 0x1000 && switch (batch - group3) {
+            case 0x2c958, 0x2dac0, 0x2dbc0, 0x2dc00, 0x9028, 0x9128 -> true;
+            default -> false;
+        };
     }
 
     private static boolean cameraman(ByteBuffer ram, int group6) {
@@ -212,13 +326,13 @@ final class Sm64SeverityTwo {
         uv[1] += 1.75f * (float) Math.cos(phase + originalU * 0.09);
     }
 
-    static void shadeCrystal(int tick, float[] uv, float[] color) {
-        // The cave material uses 0x8000 texture scale and neutral lighting.
+    static void shadeCrystal(int tick, boolean preserveVertexShade, float[] uv, float[] color) {
+        // The cave material uses 0x8000 texture scale.
         uv[0] *= 0.5f;
         uv[1] *= 0.5f;
         float light = (tick & 8) == 0 ? 1f : 0.72f;
-        color[0] = light;
-        color[1] = light;
-        color[2] = light;
+        for (int channel = 0; channel < 3; channel++) {
+            color[channel] = preserveVertexShade ? color[channel] * light : light;
+        }
     }
 }

@@ -13,7 +13,7 @@ public final class Corruptor {
     public enum Mode {
         DISPLAY_LIST, TILE_SHIFT, TEXTURE, FONT, WORLD_SQUEEZE, MARIO_CANNON, MARIO_BOING,
         TEXTURE_SHUFFLE, GODDARD_MESH, SM64_SOUND_SHUFFLE, SM64_ASM_VARIATION, SM64_SCENE_VARIATION, SM64_ASM_PROFILE,
-        SM64_SOUND_SEQUENCER
+        SM64_SOUND_SEQUENCER, SM64_BIRD_PITCH, SM64_AMBIENT_PITCH, SM64_BIRD_SWAP, SM64_AMBIENT_SWAP
     }
 
     record Effect(int seed, int strength, CorruptorHooks.Projection projection, int selection) {

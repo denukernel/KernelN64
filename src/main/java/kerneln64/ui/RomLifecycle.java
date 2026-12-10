@@ -27,6 +27,7 @@ import kerneln64.cpu.Cpu;
 import kerneln64.debugger.CrashDiagnostics;
 import kerneln64.memory.Dma;
 import kerneln64.rom.GameSharkCartridge;
+import kerneln64.scripting.LuaScripts;
 import kerneln64.memory.Memory;
 import kerneln64.hardware.Pif;
 import kerneln64.cpu.Registers;
@@ -62,6 +63,7 @@ public final class RomLifecycle {
     private static String restartHash;
 
 	public static void CloseCpu()  {
+        GameRecorder.stop();
 		if (eeprom != null)
 			eeprom.close();
 		eeprom = null;
@@ -134,23 +136,37 @@ public final class RomLifecycle {
     public static void restartRom(File romFile) throws IOException, TlbException {
         loadRom(romFile, true);
     }
+    /** Fingerprint of the clean image retained for restarts and ROM mode undo. */
+    public static String originalRomHash() {
+        return currentRomHash == null ? null : restartHash;
+    }
     /** Pristine decoded image, independent of transient corruptor changes. Caller holds Main.class. */
     public static byte[] originalRomImage() throws IOException {
+        verifyOriginalRomFile();
+        return restartImage.clone();
+    }
+    private static void verifyOriginalRomFile() throws IOException {
         if (restartImage == null || currentRomFile == null || !currentRomFile.equals(restartFile)
                 || restartFile.length() != restartSize || restartFile.lastModified() != restartModified)
             throw new IOException("The original ROM changed. Reopen it before corrupting.");
-        return restartImage.clone();
     }
     public static void restartCorruptedRom(kerneln64.cpu.Cpu expected, byte[] image) throws IOException, TlbException {
         if (cpu != expected) throw new IOException("The active ROM changed.");
-        byte[] original = originalRomImage();
-        if (image.length != original.length) throw new IOException("Invalid transient ROM size.");
-        loadRom(currentRomFile, true, image);
+        verifyOriginalRomFile();
+        if (image.length != restartImage.length) throw new IOException("Invalid transient ROM size.");
+        LuaScripts.Script severity = LuaScripts.captureDisplayListSeverity(expected, currentRomHash);
+        loadRom(currentRomFile, true, image, severity);
+    }
+    public static void restoreOriginalRom(kerneln64.cpu.Cpu expected) throws IOException, TlbException {
+        if (cpu != expected) throw new IOException("The active ROM changed.");
+        verifyOriginalRomFile();
+        restartRom(currentRomFile);
     }
     private static void loadRom(File romFile, boolean restart) throws IOException, TlbException {
-        loadRom(romFile, restart, null);
+        loadRom(romFile, restart, null, null);
     }
-    private static void loadRom(File romFile, boolean restart, byte[] transientImage) throws IOException, TlbException {
+    private static void loadRom(File romFile, boolean restart, byte[] transientImage, LuaScripts.Script resumedSeverity)
+            throws IOException, TlbException {
 		if (romFile == null || !romFile.exists()) {
             throw new IOException("ROM file not found: " + romFile);
 		}
@@ -270,7 +286,7 @@ public final class RomLifecycle {
 		cheats.apply(mem.RDRAM, cpu, true);
         EmulationControl.started();
         LaunchTiming.started(loadStarted);
-        cpu.startEmulation(kerneln64.scripting.LuaScripts.prepareBoot(cpu, currentRomHash));
+        cpu.startEmulation(LuaScripts.prepareBoot(cpu, currentRomHash, resumedSeverity));
         EmulationControl.refreshTitle();
         CompatibilityDatabase.recordRom(romFile, currentRomHash);
         recentRoms.add(romFile);

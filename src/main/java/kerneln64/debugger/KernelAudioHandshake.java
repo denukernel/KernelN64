@@ -8,6 +8,7 @@ import java.util.Locale;
 
 /** Read-only SM64 audio handshake evidence. Addresses are derived from validated code. */
 final class KernelAudioHandshake {
+    private static final int STALL_VIS = 120;
     // US compiler output for wait_for_audio_frames and the counter producer.
     // Only relocated address operands are masked; changed logic is unsupported.
     private static final int[] WAIT = {0x3C020000, 0x24420000, 0xAC400000, 0x8C4E0000,
@@ -102,7 +103,8 @@ final class KernelAudioHandshake {
             stagnantVis = unsampledVis = 0; stagnantNanos = unsampledNanos = 0;
         }
         initialized = !paused; previousFrame = frame; previousCounter = counter; previousNanos = now;
-        boolean stalled = stagnantVis >= 120 || stagnantNanos >= 2_000_000_000L;
+        // A host delay between sparse samples can span seconds without any guest time advancing.
+        boolean stalled = stagnantVis >= STALL_VIS;
         boolean fault = scheduler.faulted() == sound.address() || (sound.flags() & 2) != 0;
         if (!paused) {
             if (fault) pauseReason = "Thread 4 audio fault detected";
@@ -113,7 +115,7 @@ final class KernelAudioHandshake {
         else if (paused) out.append("TH4: emulation paused; stall detection suspended.\n");
         else if (profile != null && stalled)
             out.append(String.format(Locale.ROOT, "TH4 SUSPECTED STALL: counter unchanged for %d VI / %.1f s while guest code executes.\n", stagnantVis, stagnantNanos / 1e9));
-        else if (profile == null && (unsampledVis >= 120 || unsampledNanos >= 2_000_000_000L))
+        else if (profile == null && unsampledVis >= STALL_VIS)
             out.append(String.format(Locale.ROOT, "TH4 SUSPECTED INACTIVITY: no samples for %d VI / %.1f s; handshake profile unavailable.\n", unsampledVis, unsampledNanos / 1e9));
         else out.append("TH4: no sustained stall detected in this observation window.\n");
         out.append("TH4 state: ").append(KernelThreadReader.state(sound.state())).append(" | execution samples this interval: ").append(soundSamples).append("\n");
@@ -134,7 +136,8 @@ final class KernelAudioHandshake {
             }
         } else out.append(String.format(Locale.ROOT, "TH5: no verified audio wait observed this interval; PC %08X (%s).\n", pc, KernelThreadReader.state(game.state())));
         waitSamples = 0;
-        out.append("Detection threshold: 120 VI or 2 seconds with guest execution; pause/rewind resets the observation.\n");
+        out.append("Detection threshold: ").append(STALL_VIS)
+            .append(" guest video interrupts with samples; wall time is shown for reference. Pause/rewind resets the observation.\n");
         return out.toString();
     }
 }

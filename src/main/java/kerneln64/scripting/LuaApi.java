@@ -27,6 +27,10 @@ final class LuaApi {
         });
         bind(emu,"romname",a->LuaValue.valueOf(Main.currentRomFile.getName()));
         bind(emu,"romhash",a->LuaValue.valueOf(Main.currentRomHash));
+        bind(emu,"rombasehash",a->{
+            String hash = kerneln64.ui.RomLifecycle.originalRomHash();
+            return hash == null ? LuaValue.NIL : LuaValue.valueOf(hash);
+        });
         bind(emu,"ram_size",a->LuaValue.valueOf(s.memory.RDRAM.capacity()));
         bind(emu,"pause",a->{s.requireOutsideTransform();s.cpu.pauseState.manual(true);kerneln64.ui.EmulationControl.refreshTitle();return LuaValue.NONE;});
         bind(emu,"resume",a->{s.requireOutsideTransform();s.cpu.debugger.resume();kerneln64.ui.EmulationControl.refreshTitle();return LuaValue.NONE;});

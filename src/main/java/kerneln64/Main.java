@@ -210,6 +210,7 @@ public class Main {
         kerneln64.ui.IdleScreen.hide();
         if (cpu != null) cpu.running = false;
         Rewind.held = false;
+        kerneln64.ui.GameRecorder.stopAndWait();
 		CloseCpu();
 		long endTime = System.currentTimeMillis();
 		float totalTime = endTime - cpuStartTime;

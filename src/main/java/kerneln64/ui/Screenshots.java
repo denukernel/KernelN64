@@ -49,6 +49,7 @@ public final class Screenshots {
         } finally { if (acquired) context.release(); }
     }
     public static void service() {
+        GameRecorder.captureFrame();
         StreamCapture.captureFrame();
         if (!requested.getAndSet(false)) return;
         try {

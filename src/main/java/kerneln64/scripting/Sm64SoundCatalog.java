@@ -26,14 +26,19 @@ public final class Sm64SoundCatalog {
     /** Keep the request's bank, flags, priority, and waiting status. The catalog omits status. */
     public static int replaceOneShot(int packed, int choice) {
         int bank = packed >>> 28;
-        if (bank >= US_BANK_LIMITS.length || (packed & 0x8f) != 0x81) return packed;
+        if ((packed & 0x8f) != 0x81) return packed;
         int original = (packed & SAMPLE_ID) >>> 16;
-        if (original >= US_BANK_LIMITS[bank]) return packed;
+        return (packed & ~SAMPLE_ID) | (alternateOneShotId(bank, original, choice) << 16);
+    }
+
+    /** Pick a named one-shot dispatch entry from the same US sound bank. */
+    public static int alternateOneShotId(int bank, int original, int choice) {
+        if (bank < 0 || bank >= US_BANK_LIMITS.length || original < 0 || original >= US_BANK_LIMITS[bank]) return original;
         int[] samples = NAMES.oneShots().get(bank);
-        if (samples.length < 2) return packed;
+        if (samples.length < 2) return original;
         int index = Integer.remainderUnsigned(choice, samples.length);
         if (samples[index] == original) index = (index + 1) % samples.length;
-        return (packed & ~SAMPLE_ID) | (samples[index] << 16);
+        return samples[index];
     }
 
     private static Names load() {
@@ -63,7 +68,14 @@ public final class Sm64SoundCatalog {
             System.err.println("Could not load SM64 sound names: " + error.getMessage());
         }
         var byId = new HashMap<Integer, String>();
-        families.forEach((key, names) -> byId.put(key, String.join(" / ", names)));
+        families.forEach((key, names) -> {
+            byId.put(key, String.join(" / ", names));
+            int bank = key >>> 28;
+            // Keep Peach sounds valid as input. Exclude the whole ID from the replacement pool,
+            // even if another spelling or set of flags shares the ID.
+            if (bank < samples.size() && names.stream().anyMatch(name -> name.contains("_PEACH_")))
+                samples.get(bank).remove((key & SAMPLE_ID) >>> 16);
+        });
         return new Names(Map.copyOf(exact), Map.copyOf(byId),
                 samples.stream().map(group -> group.stream().mapToInt(Integer::intValue).toArray()).toList());
     }

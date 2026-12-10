@@ -4,7 +4,7 @@ if (-not $Jdk -or -not (Test-Path -LiteralPath (Join-Path $Jdk 'bin/javac.exe'))
     throw 'Set JAVA_HOME to a JDK 21+ installation, or pass -Jdk <JDK directory>.'
 }
 $projectRoot = Split-Path $PSScriptRoot -Parent
-& (Join-Path $projectRoot 'native/d3d11/Build.ps1') -Jdk $Jdk
+& (Join-Path $projectRoot 'native/d3d11/Build.ps1') -Jdk $Jdk -Recorder
 $outputRoot = Join-Path $projectRoot 'dist/KernelN64'
 $classRoot = Join-Path $projectRoot 'target/launcher-classes'
 $tempRoot = Join-Path $projectRoot 'target/launcher-tmp'
@@ -17,7 +17,9 @@ if (Test-Path -LiteralPath $classRoot) {
 New-Item -ItemType Directory -Force -Path $outputRoot, $classRoot, $tempRoot, (Join-Path $outputRoot 'lib') | Out-Null
 $libraries = @('jogl.jar', 'gluegen-rt.jar', 'luaj-jse-3.0.1.jar') | ForEach-Object { Join-Path $projectRoot "KernelN64winportable/$_" }
 $sources = @(Get-ChildItem (Join-Path $projectRoot 'src/main/java') -Recurse -Filter '*.java' | ForEach-Object FullName)
-& (Join-Path $Jdk 'bin/javac.exe') --release 21 -encoding UTF-8 -cp ($libraries -join ';') -d $classRoot $sources
+$compileArgs = Join-Path $tempRoot 'javac-sources.txt'
+[IO.File]::WriteAllLines($compileArgs, [string[]]($sources | ForEach-Object { '"' + $_.Replace('\', '/') + '"' }), [Text.UTF8Encoding]::new($false))
+& (Join-Path $Jdk 'bin/javac.exe') --release 21 -encoding UTF-8 -cp ($libraries -join ';') -d $classRoot "@$compileArgs"
 if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed' }
 $sourceRoot = Join-Path $projectRoot 'src/main/java'
 Get-ChildItem $sourceRoot -Recurse -File | Where-Object { $_.Extension -in '.png', '.properties' } | ForEach-Object {
@@ -62,7 +64,7 @@ if ($testSources.Count -gt 0) {
 & (Join-Path $Jdk 'bin/jar.exe') "-J-Djava.io.tmpdir=$tempRoot" --create --file (Join-Path $outputRoot 'app.jar') --main-class kerneln64.Main -C $classRoot .
 if ($LASTEXITCODE -ne 0) { throw 'JAR creation failed' }
 foreach ($library in $libraries) { Copy-Item -LiteralPath $library -Destination (Join-Path $outputRoot 'lib') -Force }
-foreach ($native in @('gluegen-rt.dll', 'jogl.dll', 'jogl_awt.dll', 'jogl_cg.dll', 'KernelN64D3D11.dll')) {
+foreach ($native in @('gluegen-rt.dll', 'jogl.dll', 'jogl_awt.dll', 'jogl_cg.dll', 'KernelN64D3D11.dll', 'KernelN64Recorder.dll')) {
     Copy-Item -LiteralPath (Join-Path $projectRoot "KernelN64winportable/$native") -Destination (Join-Path $outputRoot 'lib') -Force
 }
 $runtime = Join-Path $outputRoot 'runtime'

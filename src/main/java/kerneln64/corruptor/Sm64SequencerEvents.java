@@ -1,7 +1,7 @@
 package kerneln64.corruptor;
 
 import java.nio.ByteBuffer;
-import kerneln64.Main;
+import java.util.Map;
 import kerneln64.corruptor.Corruptor.Effect;
 import kerneln64.corruptor.TimeCorruption.SoundMode;
 import kerneln64.cpu.Cpu;
@@ -10,6 +10,7 @@ import kerneln64.scripting.Sm64SoundCatalog;
 /** Seeded event substitutions in the fingerprinted US audio sequencer. */
 final class Sm64SequencerEvents {
     static final int NOTE_EVENT_PC = 0x8031c968;
+    static final int LARGE_NOTE_EVENT_PC = 0x8031c8c4;
     static final int SEQUENCE_LOAD_PC = 0x80319388;
     private static final int PLAYER_POOL = 0x222618;
     private static final int CHANNEL_POOL = 0x2229d8;
@@ -36,8 +37,73 @@ final class Sm64SequencerEvents {
     }
 
     private static boolean supported(ByteBuffer ram) {
-        return TimeCorruption.supportsSm64(Main.currentRomHash) && ram.limit() >= 0x31e27c
+        return TimeCorruption.supportsSm64(TimeCorruption.activeRecipeHash()) && ram.limit() >= 0x31e27c
                 && ram.getInt(0x31e258) == 0x3c118022 && ram.getInt(0x31e278) == 0x26312618;
+    }
+
+    static void remixPlayback(Cpu cpu, int pc, int instruction, ByteBuffer ram,
+                               Map<Integer, Sm64M64Corruption.Remix> sequences, Effect effect) {
+        if (instruction != 0x00a91823 || ram.limit() < 0x31e27c
+                || ram.getInt(0x31e258) != 0x3c118022 || ram.getInt(0x31e278) != 0x26312618) return;
+        boolean ramSequencer = Sm64AudioDriverPatch.ownsSite(cpu, ram, 0x31c1ac);
+        if (!ramSequencer && ram.getInt(0x31c1ac) != 0x00802825) return;
+        boolean large = pc == LARGE_NOTE_EVENT_PC;
+        if (large ? ram.getInt(0x31c8c0) != 0x016b0019 || ram.getInt(0x31c8dc) != 0xe6080024
+                : pc != NOTE_EVENT_PC || ram.getInt(0x31c964) != 0x01402025
+                        || ram.getInt(0x31c970) != 0xa604003c) return;
+        int command = (int) cpu.GPR[5];
+        if (command < 0 || command >= 0xc0 || (command & 0xc0) != (int) cpu.GPR[9]
+                || (int) cpu.GPR[4] <= 0) return;
+        int layer = (int) cpu.GPR[16] - KSEG0;
+        int channel = (int) cpu.GPR[13] - KSEG0;
+        if (!inPool(layer, LAYER_POOL, 0x80, 52) || !inPool(channel, CHANNEL_POOL, 0xc0, 32)
+                || ram.getInt(layer + 0x50) != KSEG0 + channel || ram.getShort(channel + 0x18) == 0
+                || ram.get(layer + 4) != 0) return; // Let drum and slide phrases run as authored.
+        int player = ram.getInt(channel + 0x40) - KSEG0;
+        if (!inPool(player, PLAYER_POOL, 0x140, 2) || (ram.get(player) & 0x98) != 0x80) return;
+        int sequence = Byte.toUnsignedInt(ram.get(player + 5));
+        var remix = sequences.get(sequence);
+        if (remix == null) return;
+        int base = ram.getInt(player + 0x14) - KSEG0;
+        int cursor = ram.getInt(layer + 0x54) - KSEG0 - base;
+        if (base < 0x1000 || base > ram.limit() - remix.sequence().length
+                || cursor <= 0 || cursor > remix.sequence().length) return;
+        int key = cursor ^ sequence * 0x9e3779b9 ^ layer;
+        int pitchRoll = effect.roll(key ^ 0x52454d58);
+        boolean scatterPitch = !ramSequencer && effect.includes(pitchRoll);
+        var jump = remix.jumps().get(cursor);
+        int roll = effect.roll(key);
+        boolean skipPhrase = jump != null && jump.large() == large && effect.includes(roll)
+                && (jump.command() == command || ramSequencer && (jump.command() & 0xc0) == (command & 0xc0));
+        if ((!scatterPitch && !skipPhrase) || !Sm64DataCorruption.matches(ram, base, remix.sequence())) return;
+        if (scatterPitch) remixPitch(cpu, ram, player, channel, layer, command, effect.roll(pitchRoll));
+        if (!skipPhrase) return;
+        int index = jump.firstDestination()
+                + Integer.remainderUnsigned(effect.roll(roll), jump.endDestination() - jump.firstDestination());
+        // The guest has already decoded this note and will consume its normal delay.
+        // Change only the next layer PC. Its native call stack and channel setup stay in place.
+        ram.putInt(layer + 0x54, KSEG0 + base + remix.destinations().get(index));
+    }
+
+    private static void remixPitch(Cpu cpu, ByteBuffer ram, int player, int channel, int layer, int command, int roll) {
+        int semitone = command & 63;
+        int transpose = ram.getShort(player + 0x10) + ram.getShort(channel + 0x1a) + ram.getShort(layer + 0x1e);
+        int original = semitone + transpose;
+        int instrument = ram.getInt(layer + 0x48);
+        if (instrument == 0) instrument = ram.getInt(channel + 0x3c);
+        if (instrument == 0 || original < 0 || original >= 128 || !hasSample(ram, instrument, original)) return;
+        int address = instrument - KSEG0;
+        int low = Byte.toUnsignedInt(ram.get(address + 1)), high = Byte.toUnsignedInt(ram.get(address + 2));
+        if (low > high) return;
+        int first = original < low ? 0 : original <= high ? low : high + 1;
+        int last = original < low ? low - 1 : original <= high ? high : 127;
+        // Scatter the melody within an octave in either direction and keep the same sample.
+        first = Math.max(Math.max(0, first - transpose), semitone - 12);
+        last = Math.min(Math.min(63, last - transpose), semitone + 12);
+        if (first >= last) return;
+        int replacement = first + Integer.remainderUnsigned(roll, last - first);
+        if (replacement >= semitone) replacement++;
+        cpu.GPR[5] = (command & 0xc0) | replacement;
     }
 
     private static void note(Cpu cpu, ByteBuffer ram, Effect effect, SoundMode mode) {
